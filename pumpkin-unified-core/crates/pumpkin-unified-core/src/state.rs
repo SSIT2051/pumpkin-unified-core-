@@ -1,0 +1,1034 @@
+//! Plugin state, bootstrap and persistence.
+//!
+//! The plugin keeps a copy of every player profile in memory so commands do not
+//! need file I/O on the hot path. Mutations write the profile back atomically.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard},
+};
+
+use puc_core::{
+    config::Config,
+    model::{Kit, KitsFile, Location, PlayerProfile, Warp, WarpsFile, normalize_key},
+    permissions::PermissionData,
+    store::JsonStore,
+    time::now_unix,
+};
+
+use pumpkin_plugin_api::{
+    Context, Server,
+    permission::{Permission, PermissionDefault},
+};
+
+/// The plugin name used for the data folder.
+pub const PLUGIN_NAME: &str = "pumpkin-unified-core";
+
+/// A teleport request between two players.
+#[derive(Debug, Clone)]
+pub struct TpaRequest {
+    /// Requester UUID.
+    pub from: String,
+    /// Requester name.
+    pub from_name: String,
+    /// Target UUID.
+    pub to: String,
+    /// `true` for `/tpahere`.
+    pub here: bool,
+    /// Unix expiry time.
+    pub expires: i64,
+}
+
+/// Pending teleport requests and per-player opt-outs.
+#[derive(Debug, Default)]
+pub struct TpaState {
+    /// Requests, oldest first.
+    pub requests: Vec<TpaRequest>,
+    /// Players who disabled incoming requests.
+    pub disabled: HashSet<String>,
+}
+
+impl TpaState {
+    /// Removes expired requests.
+    pub fn prune(&mut self, now: i64) {
+        self.requests.retain(|request| request.expires > now);
+    }
+
+    /// Takes the newest request for `to`, optionally from a specific player.
+    pub fn take(&mut self, to: &str, from: Option<&str>) -> Option<TpaRequest> {
+        let index = self.requests.iter().rposition(|request| {
+            request.to == to && from.is_none_or(|from| request.from == from)
+        })?;
+        Some(self.requests.remove(index))
+    }
+}
+
+/// Per-session chat reply targets.
+#[derive(Debug, Default)]
+pub struct ChatState {
+    /// Last player each player messaged.
+    pub reply: HashMap<String, String>,
+}
+
+/// Volatile per-player flags and cooldowns.
+#[derive(Debug, Default)]
+pub struct Runtime {
+    /// Players with damage disabled.
+    pub god: HashSet<String>,
+    /// Players hidden from other players.
+    pub vanished: HashSet<String>,
+    /// Players with flight explicitly enabled.
+    pub flying: HashSet<String>,
+    /// Unix time each player became AFK.
+    pub afk_since: HashMap<String, i64>,
+    /// Last sampled position, used by AFK detection.
+    pub last_positions: HashMap<String, (f64, f64, f64)>,
+    /// Last time the player moved or chatted.
+    pub last_activity: HashMap<String, i64>,
+    /// Cooldowns keyed by player UUID and action.
+    pub cooldowns: HashMap<String, HashMap<String, i64>>,
+}
+
+/// All plugin state.
+pub struct State {
+    /// Current configuration.
+    pub config: RwLock<Config>,
+    /// Resolved data folder.
+    pub data_dir: PathBuf,
+    /// Atomic file store.
+    pub store: JsonStore,
+    /// Player profiles keyed by UUID.
+    pub profiles: RwLock<BTreeMap<String, PlayerProfile>>,
+    /// Lower-case name to UUID index.
+    pub names: RwLock<HashMap<String, String>>,
+    /// Warp table.
+    pub warps: RwLock<BTreeMap<String, Warp>>,
+    /// Kit table.
+    pub kits: RwLock<KitsFile>,
+    /// Group and user permissions.
+    pub perms: RwLock<PermissionData>,
+    /// Configured spawn.
+    pub spawn: RwLock<Option<Location>>,
+    /// Volatile flags and cooldowns.
+    pub runtime: RwLock<Runtime>,
+    /// Teleport requests.
+    pub tpa: Mutex<TpaState>,
+    /// Chat reply state.
+    pub chat: Mutex<ChatState>,
+    /// Host context used to register content permission nodes after startup.
+    context: Mutex<Option<Context>>,
+    /// Content permission nodes already registered with the host.
+    content_permissions: Mutex<BTreeSet<String>>,
+    /// Join times keyed by UUID, used to accumulate playtime.
+    pub sessions: Mutex<HashMap<String, i64>>,
+    /// Host task IDs, cancelled on unload so hot reload cannot duplicate loops.
+    tasks: Mutex<Vec<u32>>,
+    /// Unix time when the plugin loaded.
+    pub started_at: i64,
+}
+
+impl State {
+    /// Loads configuration and data, creating default files on first run.
+    pub fn bootstrap(context: &Context) -> Result<Self, String> {
+        let data_dir = resolve_data_dir(context);
+        let store = JsonStore::new(data_dir.clone());
+        store.ensure_dir().map_err(|error| {
+            format!(
+                "could not create data folder {}: {error}",
+                data_dir.display()
+            )
+        })?;
+
+        let config = load_config(&store);
+        let profiles = load_profiles(&store);
+        let names = profiles
+            .values()
+            .filter(|profile| !profile.name.trim().is_empty())
+            .map(|profile| (profile.name.to_ascii_lowercase(), profile.uuid.clone()))
+            .collect();
+
+        let warps = load_warps(&store);
+        let kits = load_kits(&store);
+        let perms = load_permissions(&store);
+        let spawn = match store.read::<puc_core::model::SpawnData>("spawn.json") {
+            Ok(data) => data.and_then(|data| data.location),
+            Err(error) => {
+                backup_corrupt(&store, "spawn.json");
+                tracing::error!("could not read spawn.json: {error}");
+                None
+            }
+        };
+
+        for issue in perms.validate() {
+            tracing::warn!("permissions: {issue}");
+        }
+        tracing::info!(
+            "loaded {} player profiles, {} warps, {} kits from {}",
+            profiles.len(),
+            warps.len(),
+            kits.kits.len(),
+            data_dir.display()
+        );
+
+        Ok(Self {
+            config: RwLock::new(config),
+            data_dir,
+            store,
+            profiles: RwLock::new(profiles),
+            names: RwLock::new(names),
+            warps: RwLock::new(warps),
+            kits: RwLock::new(kits),
+            perms: RwLock::new(perms),
+            spawn: RwLock::new(spawn),
+            runtime: RwLock::new(Runtime::default()),
+            tpa: Mutex::new(TpaState::default()),
+            chat: Mutex::new(ChatState::default()),
+            context: Mutex::new(None),
+            content_permissions: Mutex::new(BTreeSet::new()),
+            sessions: Mutex::new(HashMap::new()),
+            tasks: Mutex::new(Vec::new()),
+            started_at: now_unix(),
+        })
+    }
+
+    /// Returns a copy of the current configuration.
+    #[must_use]
+    pub fn config(&self) -> Config {
+        read(&self.config).clone()
+    }
+
+    /// Reloads `config.toml` from disk.
+    pub fn reload_config(&self) -> Result<Config, String> {
+        let text = self
+            .store
+            .read_text("config.toml")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "config.toml is missing".to_string())?;
+        let mut config = Config::from_toml(&text).map_err(|error| error.to_string())?;
+        config.sanitize();
+        for issue in config.validate() {
+            tracing::warn!("config {}: {}", issue.field, issue.message);
+        }
+        *write(&self.config) = config.clone();
+        Ok(config)
+    }
+
+    /// Reloads warps from disk.
+    pub fn reload_warps(&self) -> Result<(), String> {
+        let warps = self
+            .store
+            .read::<WarpsFile>("warps.json")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "warps.json is missing".to_string())?
+            .warps;
+        *write(&self.warps) = normalize_warps(warps);
+        Ok(())
+    }
+
+    /// Reloads kits from disk.
+    pub fn reload_kits(&self) -> Result<(), String> {
+        let kits = self
+            .store
+            .read_toml::<KitsFile>("kits.toml")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "kits.toml is missing".to_string())?;
+        *write(&self.kits) = normalize_kits(kits);
+        Ok(())
+    }
+
+    /// Reloads permissions from disk.
+    pub fn reload_permissions(&self) -> Result<(), String> {
+        let data = self
+            .store
+            .read::<PermissionData>("permissions.json")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "permissions.json is missing".to_string())?;
+        let data = normalize_permissions(data);
+        for issue in data.validate() {
+            tracing::warn!("permissions: {issue}");
+        }
+        *write(&self.perms) = data;
+        Ok(())
+    }
+
+    /// Reloads the saved spawn from disk.
+    pub fn reload_spawn(&self) -> Result<(), String> {
+        let spawn = self
+            .store
+            .read::<puc_core::model::SpawnData>("spawn.json")
+            .map_err(|error| error.to_string())?
+            .and_then(|data| data.location);
+        *write(&self.spawn) = spawn;
+        Ok(())
+    }
+
+    /// Ensures profiles and playtime sessions exist for players already online.
+    ///
+    /// A hot reload does not replay join events, so existing players would
+    /// otherwise be missing from the profile index and their session timer.
+    pub fn initialize_online(&self, server: &Server) {
+        let now = now_unix();
+        for player in server.get_all_players() {
+            let uuid = player.get_id().to_string();
+            self.ensure_profile(&uuid, &player.get_name());
+            self.sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(uuid, now);
+        }
+    }
+
+    /// Returns a profile by UUID.
+    #[must_use]
+    pub fn profile(&self, uuid: &str) -> Option<PlayerProfile> {
+        read(&self.profiles).get(uuid).cloned()
+    }
+
+    /// Returns a profile by player name.
+    #[must_use]
+    pub fn profile_by_name(&self, name: &str) -> Option<PlayerProfile> {
+        let key = name.to_ascii_lowercase();
+        let uuid = read(&self.names).get(&key).cloned()?;
+        self.profile(&uuid)
+    }
+
+    /// Returns the profile for `uuid`, creating and saving one if needed.
+    pub fn ensure_profile(&self, uuid: &str, name: &str) -> PlayerProfile {
+        if let Some(profile) = self.profile(uuid) {
+            return profile;
+        }
+        let starting = puc_core::economy::Money::from_units(self.config().economy.starting_balance)
+            .map_or(0, |money| money.cents());
+        let profile = PlayerProfile::new(uuid, name, now_unix(), starting);
+        {
+            write(&self.profiles).insert(uuid.to_string(), profile.clone());
+            write(&self.names).insert(name.to_ascii_lowercase(), uuid.to_string());
+        }
+        self.save_profile_snapshot(uuid, &profile);
+        profile
+    }
+
+    /// Mutates a profile and writes the result to disk.
+    ///
+    /// Returns `None` when the profile does not exist. The lock is released
+    /// before the write so file I/O never blocks readers.
+    pub fn mutate_profile<R>(
+        &self,
+        uuid: &str,
+        mutate: impl FnOnce(&mut PlayerProfile) -> R,
+    ) -> Option<R> {
+        let (result, snapshot, old_name) = {
+            let mut profiles = write(&self.profiles);
+            let profile = profiles.get_mut(uuid)?;
+            let old_name = profile.name.clone();
+            let result = mutate(profile);
+            (result, profile.clone(), old_name)
+        };
+        if !old_name.is_empty() && !old_name.eq_ignore_ascii_case(&snapshot.name) {
+            write(&self.names).remove(&old_name.to_ascii_lowercase());
+        }
+        write(&self.names).insert(snapshot.name.to_ascii_lowercase(), uuid.to_string());
+        self.save_profile_snapshot(uuid, &snapshot);
+        Some(result)
+    }
+
+    fn save_profile_snapshot(&self, uuid: &str, profile: &PlayerProfile) {
+        let path = format!("players/{uuid}.json");
+        if let Err(error) = self.store.write(&path, profile) {
+            tracing::error!("could not save {path}: {error}");
+        }
+    }
+
+    /// Credits playtime for online sessions without ending them.
+    ///
+    /// Session starts move forward, so the leave handler only adds the time
+    /// since the last autosave.
+    fn flush_sessions(&self) {
+        let now = now_unix();
+        let sessions: Vec<(String, i64)> = {
+            let mut sessions = self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let starts: Vec<(String, i64)> = sessions
+                .iter()
+                .map(|(uuid, start)| (uuid.clone(), *start))
+                .collect();
+            for (uuid, _) in &starts {
+                sessions.insert(uuid.clone(), now);
+            }
+            starts
+        };
+        if sessions.is_empty() {
+            return;
+        }
+        let mut profiles = write(&self.profiles);
+        for (uuid, start) in sessions {
+            if let Some(profile) = profiles.get_mut(&uuid) {
+                profile.record_leave(start, now);
+            }
+        }
+    }
+
+    /// Keeps the host context so content permissions can be added at runtime.
+    pub fn bind_context(&self, context: Context) {
+        *self
+            .context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(context);
+    }
+
+    /// Remembers a host task so it can be cancelled on unload.
+    pub fn track_task(&self, id: u32) {
+        self.tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(id);
+    }
+
+    /// Takes all task IDs registered by this plugin instance.
+    #[must_use]
+    pub fn take_tasks(&self) -> Vec<u32> {
+        std::mem::take(
+            &mut *self
+                .tasks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// Returns whether a node belongs to a kit, warp or other plugin content.
+    #[must_use]
+    pub fn is_content_permission(&self, node: &str) -> bool {
+        self.content_permissions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(node)
+    }
+
+    /// Records a content permission registered by the startup loop.
+    pub fn mark_content_permission(&self, node: &str) {
+        self.content_permissions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(node.to_string());
+    }
+
+    /// Registers a kit or warp permission if the host has not seen it yet.
+    pub fn register_content_permission(&self, node: &str, description: &str) {
+        let node = node.trim();
+        if node.is_empty() {
+            return;
+        }
+        {
+            let mut registered = self
+                .content_permissions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !registered.insert(node.to_string()) {
+                return;
+            }
+        }
+        let context = self
+            .context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(context) = context.as_ref() else {
+            return;
+        };
+        let permission = Permission {
+            node: node.to_string(),
+            description: description.to_string(),
+            default: PermissionDefault::Deny,
+            children: Vec::new(),
+        };
+        if let Err(error) = context.register_permission(&permission) {
+            tracing::warn!("could not register content permission {node}: {error}");
+        }
+    }
+
+    /// Registers permissions for warps and kits added since startup.
+    pub fn register_content_permissions(&self) {
+        for limit in 1..=self.config().homes.max_limit {
+            self.register_content_permission(
+                &format!("pumpkin.unified.homes.{limit}"),
+                &format!("Allow up to {limit} homes"),
+            );
+        }
+        for (name, warp) in self.warps_snapshot() {
+            let node = warp
+                .permission
+                .unwrap_or_else(|| format!("pumpkin.unified.warp.{name}"));
+            self.register_content_permission(&node, "Use this warp");
+        }
+        for kit in self.kits_snapshot().values() {
+            if let Some(node) = &kit.permission {
+                self.register_content_permission(node, "Use this kit");
+            }
+        }
+    }
+
+    /// Writes every profile to disk.
+    pub fn save_all_profiles(&self) {
+        self.flush_sessions();
+        let profiles: Vec<PlayerProfile> = read(&self.profiles).values().cloned().collect();
+        for profile in profiles {
+            self.save_profile_snapshot(&profile.uuid, &profile);
+        }
+    }
+
+    /// Writes the warp table to disk.
+    pub fn save_warps(&self) {
+        let file = WarpsFile {
+            warps: read(&self.warps).clone(),
+        };
+        if let Err(error) = self.store.write("warps.json", &file) {
+            tracing::error!("could not save warps.json: {error}");
+        }
+    }
+
+    /// Writes the kit table to disk.
+    pub fn save_kits(&self) {
+        let kits = read(&self.kits).clone();
+        if let Err(error) = self.store.write_toml("kits.toml", &kits) {
+            tracing::error!("could not save kits.toml: {error}");
+        }
+    }
+
+    /// Writes the permission table to disk.
+    pub fn save_permissions(&self) {
+        let perms = read(&self.perms).clone();
+        if let Err(error) = self.store.write("permissions.json", &perms) {
+            tracing::error!("could not save permissions.json: {error}");
+        }
+    }
+
+    /// Writes the spawn to disk.
+    pub fn save_spawn(&self) {
+        let data = puc_core::model::SpawnData {
+            location: read(&self.spawn).clone(),
+        };
+        if let Err(error) = self.store.write("spawn.json", &data) {
+            tracing::error!("could not save spawn.json: {error}");
+        }
+    }
+
+    /// Flushes every data file.
+    pub fn save_all(&self) {
+        self.save_all_profiles();
+        self.save_warps();
+        self.save_kits();
+        self.save_permissions();
+        self.save_spawn();
+    }
+
+    /// Returns the remaining cooldown in seconds for an action.
+    #[must_use]
+    pub fn cooldown_remaining(&self, uuid: &str, action: &str, now: i64) -> i64 {
+        read(&self.runtime)
+            .cooldowns
+            .get(uuid)
+            .and_then(|actions| actions.get(action))
+            .map_or(0, |expires| (expires - now).max(0))
+    }
+
+    /// Starts a cooldown for an action.
+    pub fn set_cooldown(&self, uuid: &str, action: &str, seconds: u64, now: i64) {
+        if seconds == 0 {
+            return;
+        }
+        let until = now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX));
+        write(&self.runtime)
+            .cooldowns
+            .entry(uuid.to_string())
+            .or_default()
+            .insert(action.to_string(), until);
+    }
+
+    /// Returns `true` when the player is marked AFK.
+    #[must_use]
+    pub fn is_afk(&self, uuid: &str) -> bool {
+        read(&self.runtime).afk_since.contains_key(uuid)
+    }
+
+    /// Marks a player as AFK or active.
+    pub fn set_afk(&self, uuid: &str, afk: bool, now: i64) {
+        let mut runtime = write(&self.runtime);
+        if afk {
+            runtime.afk_since.entry(uuid.to_string()).or_insert(now);
+        } else {
+            runtime.afk_since.remove(uuid);
+        }
+    }
+
+    /// Returns the primary group name for a player.
+    #[must_use]
+    pub fn primary_group(&self, uuid: &str) -> String {
+        read(&self.perms)
+            .primary_group(uuid)
+            .unwrap_or_else(|| puc_core::permissions::DEFAULT_GROUP.to_string())
+    }
+
+    /// Returns the current kit table.
+    #[must_use]
+    pub fn kits_snapshot(&self) -> BTreeMap<String, Kit> {
+        read(&self.kits).kits.clone()
+    }
+
+    /// Returns a copy of the warp table.
+    #[must_use]
+    pub fn warps_snapshot(&self) -> BTreeMap<String, Warp> {
+        read(&self.warps).clone()
+    }
+}
+
+fn resolve_data_dir(context: &Context) -> PathBuf {
+    let preferred = PathBuf::from(context.get_data_folder());
+    let candidates = [
+        preferred.clone(),
+        PathBuf::from("data"),
+        PathBuf::from("plugins").join("data").join(PLUGIN_NAME),
+    ];
+    for candidate in candidates {
+        if fs::create_dir_all(&candidate).is_err() {
+            continue;
+        }
+        let probe = candidate.join(".puc-write-test");
+        if fs::write(&probe, b"ok").is_ok() {
+            let _ = fs::remove_file(probe);
+            return candidate;
+        }
+    }
+    tracing::warn!(
+        "no writable data folder found; using {} and expecting writes to fail",
+        preferred.display()
+    );
+    preferred
+}
+
+fn load_config(store: &JsonStore) -> Config {
+    match store.read_text("config.toml") {
+        Ok(Some(text)) => match Config::from_toml(&text) {
+            Ok(mut config) => {
+                config.sanitize();
+                for issue in config.validate() {
+                    tracing::warn!("config {}: {}", issue.field, issue.message);
+                }
+                config
+            }
+            Err(error) => {
+                backup_corrupt(store, "config.toml");
+                tracing::error!("config.toml is invalid, using defaults: {error}");
+                Config::default()
+            }
+        },
+        Ok(None) => {
+            if let Err(error) = store.write_text("config.toml", DEFAULT_CONFIG) {
+                tracing::error!("could not write default config.toml: {error}");
+            }
+            match Config::from_toml(DEFAULT_CONFIG) {
+                Ok(mut config) => {
+                    config.sanitize();
+                    config
+                }
+                Err(error) => {
+                    tracing::error!("built-in default config is invalid: {error}");
+                    Config::default()
+                }
+            }
+        }
+        Err(error) => {
+            tracing::error!("could not read config.toml: {error}");
+            Config::default()
+        }
+    }
+}
+
+fn load_profiles(store: &JsonStore) -> BTreeMap<String, PlayerProfile> {
+    let mut profiles = BTreeMap::new();
+    let files = match store.list_json("players") {
+        Ok(files) => files,
+        Err(error) => {
+            tracing::error!("could not list player profiles: {error}");
+            return profiles;
+        }
+    };
+    for file in files {
+        match store.read::<PlayerProfile>(&format!("players/{file}.json")) {
+            Ok(Some(mut profile)) => {
+                // The file name is authoritative so a copied profile cannot
+                // create a second identity or a path outside players/.
+                let uuid = file.to_ascii_lowercase();
+                if profile.uuid != uuid {
+                    profile.uuid = uuid;
+                }
+                profile.name = profile.name.trim().to_string();
+                truncate_chars(&mut profile.name, 64);
+                profile.homes = normalize_keys(profile.homes)
+                    .into_iter()
+                    .take(1000)
+                    .collect();
+                profile.kit_cooldowns = normalize_keys(profile.kit_cooldowns)
+                    .into_iter()
+                    .take(1000)
+                    .collect();
+                if profile.warnings.len() > 1000 {
+                    let excess = profile.warnings.len() - 1000;
+                    profile.warnings.drain(..excess);
+                }
+                for warning in &mut profile.warnings {
+                    truncate_chars(&mut warning.reason, 256);
+                    truncate_chars(&mut warning.issued_by, 64);
+                }
+                if profile.ip_history.len() > 50 {
+                    let excess = profile.ip_history.len() - 50;
+                    profile.ip_history.drain(..excess);
+                }
+                for record in &mut profile.ip_history {
+                    truncate_chars(&mut record.ip, 64);
+                }
+                if profile
+                    .last_location
+                    .as_ref()
+                    .is_some_and(|location| !location.is_valid())
+                {
+                    profile.last_location = None;
+                }
+                if profile
+                    .death_location
+                    .as_ref()
+                    .is_some_and(|location| !location.is_valid())
+                {
+                    profile.death_location = None;
+                }
+                profiles.insert(profile.uuid.clone(), profile);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                backup_corrupt(store, &format!("players/{file}.json"));
+                tracing::error!("skipping players/{file}.json: {error}");
+            }
+        }
+    }
+    profiles
+}
+
+fn load_warps(store: &JsonStore) -> BTreeMap<String, Warp> {
+    match store.read::<WarpsFile>("warps.json") {
+        Ok(Some(file)) => normalize_warps(file.warps),
+        Ok(None) => {
+            let file = WarpsFile::default();
+            if let Err(error) = store.write("warps.json", &file) {
+                tracing::error!("could not write default warps.json: {error}");
+            }
+            file.warps
+        }
+        Err(error) => {
+            backup_corrupt(store, "warps.json");
+            tracing::error!("could not read warps.json: {error}");
+            BTreeMap::new()
+        }
+    }
+}
+
+fn load_kits(store: &JsonStore) -> KitsFile {
+    match store.read_toml::<KitsFile>("kits.toml") {
+        Ok(Some(kits)) => normalize_kits(kits),
+        Ok(None) => {
+            if let Err(error) = store.write_text("kits.toml", DEFAULT_KITS) {
+                tracing::error!("could not write default kits.toml: {error}");
+            }
+            match toml::from_str::<KitsFile>(DEFAULT_KITS) {
+                Ok(kits) => normalize_kits(kits),
+                Err(error) => {
+                    tracing::error!("built-in default kits.toml is invalid: {error}");
+                    KitsFile::default()
+                }
+            }
+        }
+        Err(error) => {
+            backup_corrupt(store, "kits.toml");
+            tracing::error!("kits.toml is invalid: {error}");
+            KitsFile::default()
+        }
+    }
+}
+
+fn normalize_warps(warps: BTreeMap<String, Warp>) -> BTreeMap<String, Warp> {
+    let mut normalized = BTreeMap::new();
+    for (key, mut warp) in warps {
+        let Some(name) = normalize_key(&key) else {
+            tracing::warn!("warps.json: skipping warp with invalid name '{key}'");
+            continue;
+        };
+        if warp.name.trim().is_empty() {
+            warp.name.clone_from(&name);
+        }
+        warp.permission = normalize_permission_node(warp.permission);
+        truncate_chars(&mut warp.description, 128);
+        truncate_chars(&mut warp.created_by, 64);
+        if normalized.insert(name.clone(), warp).is_some() {
+            tracing::warn!("warps.json: duplicate warp '{name}' after normalization");
+        }
+    }
+    normalized
+}
+
+fn normalize_kits(kits: KitsFile) -> KitsFile {
+    let mut normalized = BTreeMap::new();
+    for (key, mut kit) in kits.kits {
+        let Some(name) = normalize_key(&key) else {
+            tracing::warn!("kits.toml: skipping kit with invalid name '{key}'");
+            continue;
+        };
+        if kit.name.trim().is_empty() {
+            kit.name.clone_from(&name);
+        }
+        kit.permission = normalize_permission_node(kit.permission);
+        truncate_chars(&mut kit.description, 256);
+        kit.items.retain(|item| {
+            let item_id = item.item.trim();
+            !item_id.is_empty() && puc_core::model::valid_resource_id(item_id)
+        });
+        kit.items.truncate(100);
+        for item in &mut kit.items {
+            item.item = item.item.trim().to_string();
+            truncate_chars(&mut item.item, 128);
+            item.count = item.count.clamp(1, 64);
+            if let Some(name) = &mut item.name {
+                truncate_chars(name, 128);
+            }
+            item.lore.truncate(20);
+            for line in &mut item.lore {
+                truncate_chars(line, 128);
+            }
+            item.enchantments.retain(|enchantment| {
+                let id = enchantment.id.trim();
+                !id.is_empty() && puc_core::model::valid_resource_id(id)
+            });
+            item.enchantments.truncate(20);
+            for enchantment in &mut item.enchantments {
+                enchantment.id = enchantment.id.trim().to_string();
+                truncate_chars(&mut enchantment.id, 128);
+                enchantment.level = enchantment.level.clamp(1, 255);
+            }
+        }
+        kit.commands = kit
+            .commands
+            .iter()
+            .map(|command| command.trim().trim_start_matches('/').to_string())
+            .filter(|command| !command.is_empty())
+            .take(100)
+            .map(|mut command| {
+                truncate_chars(&mut command, 256);
+                command
+            })
+            .collect();
+        if normalized.insert(name.clone(), kit).is_some() {
+            tracing::warn!("kits.toml: duplicate kit '{name}' after normalization");
+        }
+    }
+    KitsFile { kits: normalized }
+}
+
+fn normalize_permission_node(node: Option<String>) -> Option<String> {
+    node.map(|node| node.trim().to_ascii_lowercase())
+        .filter(|node| !node.is_empty() && node.len() <= 128)
+}
+
+fn normalize_keys<T>(values: BTreeMap<String, T>) -> BTreeMap<String, T> {
+    values
+        .into_iter()
+        .filter_map(|(key, value)| normalize_key(&key).map(|key| (key, value)))
+        .collect()
+}
+
+fn truncate_chars(value: &mut String, limit: usize) {
+    if value.chars().count() > limit {
+        *value = value.chars().take(limit).collect();
+    }
+}
+
+fn normalize_permissions(data: PermissionData) -> PermissionData {
+    let mut normalized = PermissionData::default();
+    for (key, mut group) in data.groups {
+        let key = key.to_ascii_lowercase();
+        group.name.clone_from(&key);
+        group.parents = group
+            .parents
+            .into_iter()
+            .map(|parent| parent.to_ascii_lowercase())
+            .collect();
+        group.parents.sort();
+        group.parents.dedup();
+        group.permissions = group
+            .permissions
+            .into_iter()
+            .filter(|(node, _)| !node.trim().is_empty() && node.len() <= 128)
+            .map(|(node, value)| (node.to_ascii_lowercase(), value))
+            .collect();
+        normalized.groups.insert(key, group);
+    }
+    normalized
+        .groups
+        .entry(puc_core::permissions::DEFAULT_GROUP.to_string())
+        .or_insert_with(|| puc_core::permissions::Group {
+            name: puc_core::permissions::DEFAULT_GROUP.to_string(),
+            ..Default::default()
+        });
+
+    for (uuid, mut user) in data.users {
+        let uuid = uuid.to_ascii_lowercase();
+        user.groups = user
+            .groups
+            .into_iter()
+            .map(|group| group.to_ascii_lowercase())
+            .collect();
+        user.groups.sort();
+        user.groups.dedup();
+        user.permissions = user
+            .permissions
+            .into_iter()
+            .filter(|(node, _)| !node.trim().is_empty() && node.len() <= 128)
+            .map(|(node, value)| (node.to_ascii_lowercase(), value))
+            .collect();
+        normalized.users.insert(uuid, user);
+    }
+    normalized
+}
+
+fn backup_corrupt(store: &JsonStore, relative: &str) {
+    if let Ok(Some(text)) = store.read_text(relative) {
+        let backup = format!("{relative}.corrupt-{}", now_unix());
+        if let Err(error) = store.write_text(&backup, &text) {
+            tracing::error!("could not back up {relative}: {error}");
+        }
+    }
+}
+
+fn load_permissions(store: &JsonStore) -> PermissionData {
+    match store.read::<PermissionData>("permissions.json") {
+        Ok(Some(data)) => normalize_permissions(data),
+        Ok(None) => {
+            let data = PermissionData::with_default_group();
+            if let Err(error) = store.write("permissions.json", &data) {
+                tracing::error!("could not write default permissions.json: {error}");
+            }
+            data
+        }
+        Err(error) => {
+            backup_corrupt(store, "permissions.json");
+            tracing::error!("permissions.json is invalid, using defaults: {error}");
+            PermissionData::with_default_group()
+        }
+    }
+}
+
+pub(crate) fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The config written on first run. Kept in the repository so it can carry comments.
+pub const DEFAULT_CONFIG: &str = include_str!("../../../config.default.toml");
+
+/// The kit file written on first run, including the starter kit.
+pub const DEFAULT_KITS: &str = include_str!("../../../kits.default.toml");
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_KITS, normalize_kits, normalize_permissions, normalize_warps};
+    use puc_core::{
+        model::{Kit, KitItem, KitsFile, Warp},
+        permissions::{Group, PermissionData, UserEntry},
+    };
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn default_kits_load_with_starter() {
+        let kits: KitsFile = toml::from_str(DEFAULT_KITS).unwrap();
+        let kits = normalize_kits(kits);
+        assert!(kits.kits.contains_key("starter"));
+        assert!(!kits.kits["starter"].items.is_empty());
+    }
+
+    #[test]
+    fn normalizes_hand_edited_permission_keys() {
+        let mut data = PermissionData::default();
+        data.groups.insert(
+            "VIP".to_string(),
+            Group {
+                name: "VIP".to_string(),
+                parents: vec!["Default".to_string()],
+                permissions: [("Pumpkin.Unified.Fly".to_string(), true)]
+                    .into_iter()
+                    .collect(),
+                ..Group::default()
+            },
+        );
+        data.users.insert(
+            "uuid".to_string(),
+            UserEntry {
+                groups: vec!["VIP".to_string()],
+                permissions: [("Pumpkin.Unified.Home".to_string(), false)]
+                    .into_iter()
+                    .collect(),
+                ..UserEntry::default()
+            },
+        );
+
+        let normalized = normalize_permissions(data);
+        assert!(normalized.groups.contains_key("default"));
+        assert!(normalized.groups.contains_key("vip"));
+        assert_eq!(normalized.groups["vip"].parents, vec!["default"]);
+        assert!(
+            normalized.groups["vip"]
+                .permissions
+                .contains_key("pumpkin.unified.fly")
+        );
+        assert_eq!(normalized.users["uuid"].groups, vec!["vip"]);
+        assert!(
+            normalized.users["uuid"]
+                .permissions
+                .contains_key("pumpkin.unified.home")
+        );
+    }
+
+    #[test]
+    fn normalizes_hand_edited_warp_and_kit_keys() {
+        let warps = BTreeMap::from([(
+            "HOME".to_string(),
+            Warp {
+                name: String::new(),
+                permission: Some(" Vip.Use ".to_string()),
+                ..Warp::default()
+            },
+        )]);
+        let warps = normalize_warps(warps);
+        assert_eq!(warps["home"].name, "home");
+        assert_eq!(warps["home"].permission.as_deref(), Some("vip.use"));
+
+        let kits = KitsFile {
+            kits: BTreeMap::from([(
+                "Starter".to_string(),
+                Kit {
+                    items: vec![KitItem {
+                        item: "minecraft:stone".to_string(),
+                        count: 0,
+                        ..KitItem::default()
+                    }],
+                    ..Kit::default()
+                },
+            )]),
+        };
+        let kits = normalize_kits(kits);
+        assert_eq!(kits.kits["starter"].items[0].count, 1);
+    }
+}

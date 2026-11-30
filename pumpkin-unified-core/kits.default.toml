@@ -1,0 +1,25 @@
+# Kits for Pumpkin Unified Core.
+#
+# The starter kit is available on first run. Edit or remove it here, then
+# restart the server or run /puc reload.
+# Item ids are namespaced. Counts are 1-64. Enchantment ids are namespaced.
+
+[kits.starter]
+name = "Starter"
+description = "Basic tools for a new player"
+cooldown_seconds = 3600
+commands = []
+
+[[kits.starter.items]]
+item = "minecraft:stone_sword"
+count = 1
+name = "&fStarter Sword"
+lore = ["&7A simple beginning."]
+
+[[kits.starter.items.enchantments]]
+id = "minecraft:sharpness"
+level = 1
+
+[[kits.starter.items]]
+item = "minecraft:bread"
+count = 16
