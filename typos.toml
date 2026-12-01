@@ -9,6 +9,7 @@ fo = "fo"
 undescore = "undescore"
 replaceables = "replaceables"
 convertable = "convertable"
+fyou = "fyou"
 
 [default.extend-identifiers]
 # Vanilla method names
