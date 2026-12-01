@@ -2,7 +2,7 @@ name: Deploy documentation
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/unified-core-hardening]
     paths:
       - 'README.md'
       - 'docs/**'
