@@ -7,9 +7,10 @@ description: The real Pumpkin plugin ABI, version pinning and what to check befo
 
 ## Short version
 
-There is **no plugin API 2.0**. The published crate line is `pumpkin-plugin-api 0.2.1`, which uses WIT
-`plugin@0.1.0`. The current Pumpkin `master` is on the `0.2.2` crate line and the API is still marked
-early and subject to change.
+There is **no plugin API 2.0**. Pumpkin now has a newer `v0.2` WIT path
+(`pumpkin-plugin-api-v0_2`) on `master`, alongside the original `v0.1` path. The published crate this
+plugin uses is `pumpkin-plugin-api 0.2.1+26.3-26.51`, which implements WIT `plugin@0.1.0`. The current
+Pumpkin `master` is on the `0.2.2` crate line, so the crates and both WIT paths are still moving.
 
 This plugin pins the published `0.2.1` crate and builds for **`wasm32-wasip2`**, the WASI target
 supported by the released WIT `0.1.0` host.
@@ -17,7 +18,8 @@ supported by the released WIT `0.1.0` host.
 | Component | Value |
 | --- | --- |
 | Plugin API crate | `pumpkin-plugin-api 0.2.1` |
-| WIT package | `plugin@0.1.0` |
+| WIT package | `plugin@0.1.0` (v0.1 path) |
+| Newer WIT line | `v0.2` on `master`, not enabled here |
 | Build target | `wasm32-wasip2` |
 | Tested server release | Pumpkin `0.2.2+26.3-26.60` |
 | Minecraft line | 26.3 / Java protocol 777 |
@@ -26,9 +28,9 @@ supported by the released WIT `0.1.0` host.
 
 ## The `wasip2` / `wasip3` confusion
 
-The official Rust guide currently shows `wasm32-wasip3` because it follows the newer `0.2.x` WIT
-line. The released `0.2.2+26.3-26.60` host links WASI 0.2 for WIT `0.1.0`. A `wasm32-wasip3` build is
-rejected with:
+The official Rust guide currently shows `wasm32-wasip3` because it follows the newer `v0.2` WIT
+line. The released `0.2.2+26.3-26.60` host loads the `v0.1` path through WASI 0.2. A `wasm32-wasip3`
+build against the `v0.1` API is rejected with:
 
 ```text
 Plugin API 0.1 supports WASI 0.2 only
@@ -109,7 +111,7 @@ Keep the migration in its own commit or PR. It is not a no-op dependency bump.
 
 ## Not supported
 
-- The `0.2.x` WIT path APIs and the `plugin-v0_2` feature.
+- The `v0.2` WIT path APIs and the `plugin-v0_2` feature.
 - Native `.so` loading.
 - Network, database or external permission providers.
 - Vault, PlaceholderAPI or Bukkit/Fabric/Spigot plugin interoperability.

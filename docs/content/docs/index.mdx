@@ -42,8 +42,9 @@ implemented. They need host APIs that are still settling. See [Roadmap](/docs/de
 | Host feature flag | none; uses the stable `plugin` WIT ABI |
 | Host capabilities | `fs.read.data`, `fs.write.data` only |
 
-There is **no plugin API 2.0**. The current published crate is `0.2.1`; Pumpkin `master` is on the
-`0.2.2` line, which is still moving. The released host for WIT `0.1.0` links WASI 0.2, so a
+There is **no plugin API 2.0**. Pumpkin `master` now has a newer `v0.2` WIT path next to `v0.1`; this
+plugin uses the published `0.2.1` crate on the `v0.1` path, and Pumpkin `master` is on the `0.2.2`
+line, which is still moving. The released host for WIT `0.1.0` links WASI 0.2, so a
 `wasm32-wasip3` build is rejected. Read [Compatibility and API](/docs/compatibility/api) before
 changing the target.
 
