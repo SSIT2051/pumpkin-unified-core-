@@ -1,0 +1,143 @@
+---
+title: Economy and kits
+description: Balances, payments, the leaderboard, admin economy commands and kit definitions.
+---
+
+# Economy and kits
+
+## Economy
+
+Balances are stored as integer cents. The public configuration uses decimal amounts, but arithmetic
+and storage never use floating point, so repeated payments cannot drift by fractions of a cent.
+
+```text
+/balance
+/balance <player>
+/pay <player> <amount>
+/baltop
+/eco give <player> <amount>
+/eco take <player> <amount>
+/eco set <player> <amount>
+```
+
+Aliases: `/bal`, `/money`, `/balancetop`, `/economy`.
+
+### Amount parsing
+
+Amounts accept:
+
+- `100` — 100 units
+- `1.5k` — 1,500 units
+- `2m` — 2,000,000 units
+- `250` is the same as `$250` under the default symbol
+
+`/pay` also accepts an optional reason; the receiver sees it in the payment message if the host
+supports the chat path. The sender pays the configured tax; the receiver gets the net amount.
+
+### Limits and formatting
+
+```toml
+[economy]
+enabled = true
+starting_balance = 100.0
+min_balance = 0.0
+max_balance = 1000000000.0
+currency_symbol = "$"
+currency_format = "{symbol}{amount}"
+decimals = 2
+pay_tax_percent = 0.0
+```
+
+`currency_format` uses `{symbol}` and `{amount}`. `decimals` controls display only; storage remains
+integer cents.
+
+- `starting_balance` applies when a new player profile is created.
+- `min_balance` and `max_balance` clamp `/pay` and `/eco` results.
+- A zero or negative `pay_tax_percent` is sanitized to zero.
+- `/balance <player>` requires `pumpkin.unified.economy.admin` (OP 3).
+- `/eco` requires `pumpkin.unified.economy.admin` (OP 3).
+- `/baltop` is read-only and includes offline players with a known profile name.
+
+### Leaderboard
+
+`/baltop` sorts by balance descending, trims the list to the configured page size and uses the
+profile name. Players without a name are skipped. The command works when the economy module is
+enabled; if it is disabled it reports `Economy is disabled.`
+
+## Kits
+
+```text
+/kit
+/kit <name>
+/kits
+/createkit <name>
+/delkit <name>
+```
+
+`/kit` without a name lists kits. `/kits` is the same list. `/kit list` is also accepted.
+
+### Claiming
+
+1. The kit must exist and its optional `permission` must be held.
+2. The player must be online (kit items go into a live inventory).
+3. The kit cooldown must have expired.
+4. The first 36 inventory slots must have enough room. Items are placed into the first empty slots;
+   the plugin does not overwrite occupied slots.
+5. Items are created, then kit commands run in console with `{player}` and `{uuid}` replaced.
+6. The cooldown is written to the player's profile.
+
+If `kits.announce = true`, the player receives `Claimed kit <name>`. Set it to `false` if you do not
+want claim feedback; the items are still granted.
+
+### Kit file
+
+`kits.toml` is a TOML table keyed by kit name:
+
+```toml
+[kits.starter]
+name = "Starter"
+description = "Basic tools for a new player"
+cooldown_seconds = 3600
+permission = "my.server.kit.starter"   # optional
+commands = ["say {player} claimed the starter kit"]
+
+[[kits.starter.items]]
+item = "minecraft:stone_sword"
+count = 1
+name = "&fStarter Sword"
+lore = ["&7A simple beginning."]
+
+[[kits.starter.items.enchantments]]
+id = "minecraft:sharpness"
+level = 1
+
+[[kits.starter.items]]
+item = "minecraft:bread"
+count = 16
+```
+
+- `item` is namespaced; a bare id is prefixed with `minecraft:` when the item is created.
+- `count` is clamped to 1-64.
+- `name` and `lore` accept legacy `&` colour codes and `&#rrggbb` hex codes.
+- Vanilla enchantment ids map to Pumpkin's `Enchantment` enum. Unknown ids are added as custom
+  enchantments so other plugins can still provide them.
+- `commands` run after the items are placed. They are console commands, never player commands.
+- Kit names are normalized; the loader caps the table at 200 kits.
+
+### Creating a kit in game
+
+`/createkit <name>` snapshots the sender's first 36 inventory slots, including custom names, lore
+and enchantments. Component text is stored as plain text; click and hover events are not preserved.
+Creating a kit with an existing name replaces its items and leaves a kit-level `permission` and
+cooldown? It does not preserve those fields in the current implementation, so edit `kits.toml` when
+you need to keep a custom permission. This is a documented limitation.
+
+### Permissions
+
+| Action | Node | Default |
+| --- | --- | --- |
+| Use/list kits | `pumpkin.unified.kit` | Allow |
+| Create/delete kits | `pumpkin.unified.kit.admin` | OP 2 |
+| Use a specific kit | kit's `permission` value | explicit only |
+
+A kit without a `permission` entry uses the normal `pumpkin.unified.kit` check.

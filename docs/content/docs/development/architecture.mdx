@@ -1,0 +1,150 @@
+---
+title: Architecture
+description: How the pure core, the Wasm adapter, commands, events and storage fit together.
+---
+
+# Architecture
+
+## Workspace layout
+
+```text
+pumpkin-unified-core/
+├── crates/
+│   ├── puc-core/                 # pure domain logic, no Pumpkin dependency
+│   └── pumpkin-unified-core/     # Wasm adapter, commands, events, tasks
+├── config.default.toml
+├── kits.default.toml
+├── README.md
+└── Cargo.toml
+```
+
+The dependency direction is deliberate:
+
+```text
+pumpkin-unified-core (Wasm, host) -> puc-core (pure Rust)
+```
+
+`puc-core` does not know about Pumpkin, players, the tick, or Wasm. It owns config parsing and
+validation, models, permission resolution, economy math, text/colour parsing, duration formatting,
+atomic stores and pagination. The adapter owns everything that needs a live server.
+
+## Startup flow
+
+1. Pumpkin instantiates the component and calls `on_load`.
+2. The adapter resolves the data folder, creates it if needed, and writes default `config.toml`,
+   `kits.toml` and `permissions.json` when missing.
+3. Stores load and normalize their files. Errors are logged without panicking.
+4. The runtime `State` is built and bound to the thread-local context.
+5. Commands are registered.
+6. Event handlers are registered.
+7. Scheduler, tab and AFK tasks start.
+8. Dynamic content permissions (warps, kits, home limits) are registered with the host.
+
+`on_unload` cancels tasks, restores flight/god/vanish state for online players, saves profiles and
+warps, and logs completion.
+
+## Command registration
+
+Commands live in `crates/pumpkin-unified-core/src/commands/`. Each module exposes `register(context,
+state)`. The helper API is small:
+
+```rust
+let command = command(&["home", "h"], "Teleport to a home")
+    .execute(handler(move |sender, server, args| {
+        // synchronous: state, sender, server, parsed args
+    }))
+    .then(
+        CommandNode::argument("name", &ArgumentType::String(StringType::Quoted))
+            .execute(handler(move |sender, server, args| {
+                // ...
+            })),
+    );
+
+register_command(context, command, "pumpkin.unified.home")?;
+```
+
+Registration rules:
+
+- The first name is canonical; the rest are aliases.
+- The last argument is the handler for the path it is attached to.
+- `register_command` registers the host permission node and returns a `String` error on failure.
+- Player-only commands call `require_player` and fail cleanly from console.
+- Handlers return `Result<i32, CommandError>`; errors use the plugin's message helper.
+- Commands run on the game thread. Do not spawn a background task that mutates player state.
+
+## Events
+
+The adapter registers handlers for the host events it needs:
+
+| Event | Used for |
+| --- | --- |
+| Player join | load profile, greeting, IP history, tab, warnings expiry |
+| Player leave | flush session, save profile, AFK cleanup |
+| Chat | format, mute/filter checks, local radius |
+| Player permission check | answer plugin nodes from `permissions.json` |
+| Player death | remember the death location and optional keep-inventory |
+| Block break/place | optional coarse protection check |
+
+Event handlers must preserve host contracts: when an event is cancellable, check `cancelled()` and
+skip the effect. Do not fire host events yourself unless the existing code does.
+
+## State and storage
+
+`State` holds:
+
+- the loaded config and data files,
+- profiles and runtime session state,
+- permission data,
+- pending TPA requests and cooldowns,
+- scheduled task handles,
+- the bound host context.
+
+Stores are in `puc-core::storage`:
+
+- JSON and TOML serialization,
+- size checks before reading,
+- temporary file plus rename for writes,
+- directory creation,
+- normalization hooks for hand-edited files.
+
+The adapter serializes access where it matters and avoids holding sync guards across `.await`.
+Saving is periodic and event-driven; there is no database connection pool.
+
+## Permissions
+
+`puc-core::permissions` is a standalone resolver:
+
+- exact node first, then the most specific trailing-`*` wildcard,
+- user entries before group entries,
+- groups ordered by weight, then name,
+- transitive parents with cycle rejection,
+- `default` always included,
+- aliases handled separately by the adapter when registering.
+
+The adapter's permission event strips the host's `Pumpkin Unified Core:` prefix, asks the core for
+an opinion and returns it to Pumpkin. If the core has no opinion, the host default remains.
+
+## Scheduler and tasks
+
+The adapter uses host tasks for:
+
+- periodic autosave,
+- tab updates,
+- AFK checks,
+- configured announcements,
+- arbitrary `[[scheduler.tasks]]` console commands.
+
+Task handles are stored so `/puc reload` can cancel and recreate them without duplicating work.
+Interval values are clamped in the core config before the host task is scheduled.
+
+## Adding a feature
+
+1. Put reusable logic and data shapes in `puc-core` with a unit test.
+2. Add the adapter module and register it in `commands/mod.rs` or the event registration list.
+3. Add the permission node to `permissions.rs` and a compatibility alias if one exists.
+4. Register dynamic content permissions if the feature creates named objects.
+5. Update the command and permission reference pages.
+6. Run fmt, clippy, tests, a release Wasm build and a live boot check.
+
+Keep gameplay in the synchronous path. If the host API does not expose the operation you need, stop
+and document the gap; do not approximate it with a background task or an unsafe filesystem write.

@@ -1,5 +1,7 @@
 # Pumpkin Unified Core
 
+Documentation: <https://ssit2051.github.io/pumpkin-unified-core-/>
+
 One Wasm plugin for [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) that replaces the
 EssentialsX/LuckPerms stack most Java servers install separately. It targets Pumpkin's
 stable Wasm plugin ABI and is built as a `wasm32-wasip2` component, not a native `.so`.

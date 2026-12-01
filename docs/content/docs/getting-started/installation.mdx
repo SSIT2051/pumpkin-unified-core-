@@ -1,0 +1,144 @@
+---
+title: Installation
+description: Build, install and verify Pumpkin Unified Core on a Pumpkin server.
+---
+
+# Installation
+
+## Requirements
+
+| Requirement | Details |
+| --- | --- |
+| Pumpkin server | `0.2.2+26.3-26.60` tested; use a release that supports WIT `plugin@0.1.0` |
+| Plugin artifact | `pumpkin_unified_core.wasm`, built for `wasm32-wasip2` |
+| Rust build toolchain | Rust `1.88` or newer; `rustup target add wasm32-wasip2` |
+| Server folder | A normal Pumpkin install with a writable `plugins/` directory |
+| Host capabilities | `fs.read.data` and `fs.write.data` for the plugin |
+
+The plugin does **not** need network, process, environment or arbitrary filesystem permissions. It
+stores its data through Pumpkin's plugin data folder.
+
+## Build from source
+
+From the repository root:
+
+```bash
+cd pumpkin-unified-core
+rustup target add wasm32-wasip2
+cargo build --locked --release --target wasm32-wasip2
+```
+
+The artifact is:
+
+```text
+pumpkin-unified-core/target/wasm32-wasip2/release/pumpkin_unified_core.wasm
+```
+
+Use a debug build (`cargo build --target wasm32-wasip2`) while working on the plugin. The release
+profile uses LTO and takes longer.
+
+## Install on the server
+
+```bash
+mkdir -p /path/to/pumpkin/plugins
+cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm \
+  /path/to/pumpkin/plugins/pumpkin_unified_core.wasm
+```
+
+Start Pumpkin from the server directory so it creates its world, configuration and plugin data in
+the expected place.
+
+## Host configuration
+
+Pumpkin's plugin settings live in the server's `pumpkin.toml`. A minimal working setup looks like
+this:
+
+```toml
+[plugins]
+enabled = true
+hot_reload = false
+ask_permission_confirmation = false
+allow_unsigned = true
+allowed_permissions = ["fs.read.data", "fs.write.data"]
+blocked_permissions = []
+inherit_env = false
+```
+
+`allow_unsigned = true` is only appropriate while developing or when you trust the Wasm file. If
+you sign your own plugin, remove it and configure your verification key instead. Keep
+`hot_reload = false` in production; use `/puc reload` for plugin data and configuration changes.
+
+If your host asks permission questions on first load, answer **yes** for the two `fs.*.data`
+capabilities. They are the only capabilities the plugin requests.
+
+## First start
+
+A successful load prints a line like:
+
+```text
+Pumpkin Unified Core 0.1.0 loaded from data
+```
+
+Run:
+
+```text
+/puc info
+/puc version
+/puc help
+```
+
+`/puc info` shows the data path, online count, profile count, warps, kits, TPS and whether chat and
+tab are enabled.
+
+## Files created on first run
+
+The plugin creates these files in its data folder:
+
+```text
+config.toml
+kits.toml
+permissions.json
+warps.json
+spawn.json
+players/<uuid>.json
+```
+
+The first four are readable and editable while the server is stopped. Config changes made in
+`config.toml` can be applied with `/puc reload`. See [Data and storage](/docs/reference/data-storage)
+for the exact shapes.
+
+## Verification checklist
+
+1. Confirm the plugin line appears in the server log.
+2. Run `/puc info` in console; it should not report an error.
+3. Join with a client and run `/spawn`, `/kit`, `/balance`.
+4. Set a home with `/sethome test`, run `/home test`, then `/delhome test`.
+5. Stop the server and confirm the data files were written.
+
+## Troubleshooting
+
+### The plugin is not listed
+
+- Check that the file is named `.wasm` and is in the configured plugin directory.
+- Check that the server release supports the `plugin@0.1.0` WIT.
+- Check that `fs.read.data` and `fs.write.data` are allowed.
+- Do not build for `wasm32-wasip3` with this API line; the released host rejects it.
+
+### The plugin loads but commands do nothing
+
+- Run `/puc info` and `/puc help` to confirm registration.
+- Check the sender permission. Console is allowed; a normal player needs the relevant node.
+- If you use `/perm`, grant the node to the player's group and run `/puc reload`.
+
+### Data is not saved
+
+- Confirm the server directory and plugin data folder are writable.
+- Check the server log for `could not save` or `could not write` messages.
+- Do not copy or edit a data file while the server is running and then expect it to win over an
+  in-memory update; stop the server first.
+
+### A different Pumpkin version
+
+The plugin is pinned to the published `0.2.1` API crate. Updating Pumpkin may require changing the
+WIT dependency, the crate version and the build target together. Read
+[Compatibility and API](/docs/compatibility/api) first.

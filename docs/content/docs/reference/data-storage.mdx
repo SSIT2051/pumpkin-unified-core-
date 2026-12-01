@@ -1,0 +1,204 @@
+---
+title: Data and storage
+description: Files, schemas, atomic writes, limits and backup guidance.
+---
+
+# Data and storage
+
+Pumpkin Unified Core deliberately uses flat files rather than a database. There is no SQLite, Redis
+or MySQL backend. The files are small, human-readable and easy to copy. The tradeoff is that they
+are local to one server process; do not point two Pumpkin instances at the same data folder.
+
+## Files
+
+```text
+<plugin data>/
+├── config.toml
+├── kits.toml
+├── permissions.json
+├── warps.json
+├── spawn.json
+└── players/
+    └── <uuid>.json
+```
+
+`/puc info` prints the exact data path. The Wasm component receives it through the `data` preopen;
+it does not choose an absolute filesystem path.
+
+## Atomic writes
+
+Every store writes a temporary file in the same directory, flushes it, and renames it over the
+destination. A crash during a write therefore leaves either the old file or the new file, not a
+half-written JSON document. Reads reject files larger than 8 MiB before parsing.
+
+A malformed file is reported in the log and to the command sender. On startup the plugin keeps
+going with defaults or the last valid in-memory copy where possible; it does not panic the server.
+
+## `config.toml`
+
+The complete schema and defaults are on the [configuration reference](/docs/reference/configuration).
+The file is written once when missing. It is not rewritten on every command.
+
+## `kits.toml`
+
+```toml
+[kits.starter]
+name = "Starter"
+description = "Basic tools for a new player"
+cooldown_seconds = 3600
+permission = "my.server.kit.starter"
+commands = ["say {player} claimed the starter kit"]
+
+[[kits.starter.items]]
+item = "minecraft:stone_sword"
+count = 1
+name = "&fStarter Sword"
+lore = ["&7A simple beginning."]
+
+[[kits.starter.items.enchantments]]
+id = "minecraft:sharpness"
+level = 1
+```
+
+`kits` is a map, not a list. The loader caps it at 200 kits. Counts are clamped to 1-64. Cooldowns
+are capped at 7 days.
+
+## `permissions.json`
+
+```json
+{
+  "groups": {
+    "default": {
+      "name": "default",
+      "weight": 0,
+      "parents": [],
+      "permissions": {},
+      "prefix": "",
+      "suffix": ""
+    }
+  },
+  "users": {
+    "00000000-0000-0000-0000-000000000000": {
+      "groups": ["default"],
+      "permissions": {},
+      "prefix": null,
+      "suffix": null
+    }
+  }
+}
+```
+
+Limits: 1,000 groups, 100,000 users, 100 parents per group and 1,000 permission entries per group
+or user. Invalid group names, empty nodes, whitespace in nodes, dangling parents and cycles are
+removed or rejected during load.
+
+## `warps.json`
+
+```json
+{
+  "warps": {
+    "market": {
+      "name": "market",
+      "location": {
+        "world": "minecraft:overworld",
+        "x": 0.5,
+        "y": 70.0,
+        "z": 0.5,
+        "yaw": 0.0,
+        "pitch": 0.0
+      },
+      "permission": null,
+      "description": "The server market",
+      "created_by": "Steve",
+      "created_at": 1760000000
+    }
+  }
+}
+```
+
+The loader caps the table at 1,000 warps, normalizes names and keeps the newest entries when the cap
+is exceeded. An explicit `permission` is optional; when set it is enforced on top of the normal
+`pumpkin.unified.warp` check.
+
+## `spawn.json`
+
+```json
+{
+  "world": "minecraft:overworld",
+  "x": 0.5,
+  "y": 70.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+}
+```
+
+This is the plugin spawn used by `/spawn`; it is not Pumpkin's world spawn.
+
+## `players/<uuid>.json`
+
+```json
+{
+  "uuid": "00000000-0000-0000-0000-000000000000",
+  "name": "Steve",
+  "first_join": 1760000000,
+  "last_seen": 1760003600,
+  "playtime_seconds": 3600,
+  "balance_cents": 10000,
+  "homes": {},
+  "kit_cooldowns": {},
+  "muted_until": null,
+  "warnings": [],
+  "ip_history": [],
+  "last_location": null,
+  "death_location": null
+}
+```
+
+- `balance_cents` is the source of truth for money.
+- `playtime_seconds` is accumulated session time.
+- `muted_until` is a Unix timestamp or `null`.
+- `warnings` keeps at most 100 entries; old warnings are pruned on join according to
+  `moderation.warn_expire_days`.
+- `ip_history` keeps the most recent addresses, capped by `storage.max_ip_history`.
+- `last_location` and `death_location` feed `/back`.
+
+One file is written per player when the profile changes or the periodic save runs. The store
+serializes writes and performs them off the game thread where possible.
+
+## Saving and backup
+
+Saving happens:
+
+- on `storage.autosave_seconds`
+- when a player leaves (session time and profile)
+- on `/puc reload`
+- on plugin unload
+- immediately after mutating commands such as `/sethome`, `/pay` and `/perm`
+
+For a consistent backup, stop the server first, then copy the whole plugin data folder. If you copy
+while it is running, include `players/` and the top-level files from the same snapshot; a player
+file and a warp file can be from slightly different moments otherwise.
+
+## Moving servers
+
+Copy the data folder with the same plugin version. UUIDs are the key for players, so names can
+change without losing profiles. Warps and spawn store world names; create or rename the destination
+worlds before expecting those teleports to work.
+
+## Limits summary
+
+| Limit | Value |
+| --- | --- |
+| Store file size | 8 MiB |
+| Warps | 1,000 |
+| Kits | 200 |
+| Kit cooldown | 7 days |
+| Kit item count | 1-64 |
+| Homes | `homes.max_limit` (up to 1,000) |
+| Warnings per player | 100 |
+| Groups | 1,000 |
+| Users | 100,000 |
+| Parents per group | 100 |
+| Permission entries per group/user | 1,000 |
+| Pending TPA requests per pair | 50 |

@@ -1,0 +1,133 @@
+---
+title: Quick start
+description: A first-run walkthrough for server owners.
+---
+
+# Quick start
+
+This walkthrough assumes the plugin is installed and the server has started once. Run console
+commands without a leading slash; in-game, use the slash.
+
+## 1. Check the plugin
+
+```text
+/puc info
+/puc help
+```
+
+The first line should show the plugin version and the data folder.
+
+## 2. Give yourself permissions
+
+Pumpkin console is already privileged. For an in-game administrator, add the player to the `admin`
+group:
+
+```text
+/perm group create admin 100
+/perm group parent add admin default
+/perm user Steve group add admin
+```
+
+The default group already exists. The `admin` group is optional; it makes it easy to give staff a
+shared set of nodes. Check the result:
+
+```text
+/perm user info Steve
+/perm group info admin
+```
+
+## 3. Set the plugin spawn
+
+Join the server and stand where new players should appear:
+
+```text
+/setspawn
+/spawn
+```
+
+`/setspawn` stores **Pumpkin Unified Core's** spawn point. It does not change Pumpkin's world spawn
+or respawn point; see [Teleportation](/docs/guides/teleportation#spawn).
+
+## 4. Create a warp
+
+```text
+/setwarp market The server market
+/warps
+/warp market
+```
+
+Warp names are normalized to lower case and may contain letters, digits, `_`, `-` and `.`.
+
+## 5. Try homes
+
+```text
+/sethome
+/sethome base
+/homes
+/home base
+/delhome base
+```
+
+The default home limit is 3. Players with `pumpkin.unified.homes.<n>` can use a larger limit, up to
+`homes.max_limit`.
+
+## 6. Try the economy
+
+```text
+/balance
+/pay Alex 25
+/baltop
+```
+
+Operators can adjust a balance:
+
+```text
+/eco give Alex 100
+/eco take Alex 40
+/eco set Alex 500
+```
+
+Amounts accept `100`, `1.5k`, `2m` and similar short forms. The default currency is `$`.
+
+## 7. Claim the starter kit
+
+```text
+/kit list
+/kit starter
+```
+
+The starter kit is created on first run from `kits.default.toml`. Edit `kits.toml` or use
+`/createkit` to change it.
+
+## 8. Test moderation
+
+```text
+/mute Alex 10m spam
+/unmute Alex
+/warn Alex Read the rules
+/warnings Alex
+```
+
+Bans go through Pumpkin's ban manager:
+
+```text
+/tempban Alex 1d Griefing
+/unban Alex
+```
+
+## 9. Change configuration
+
+Stop the server, edit `config.toml`, then either restart or run:
+
+```text
+/puc reload
+```
+
+`/puc reload` reloads `config.toml`, `permissions.json`, `warps.json`, `kits.toml` and `spawn.json`.
+If one file fails to parse, the plugin keeps the previous in-memory copy and reports the problem in
+chat and the server log.
+
+## 10. Back up the server
+
+Copy the plugin data folder while the server is stopped. It is ordinary JSON/TOML; no database or
+external service is involved. See [Data and storage](/docs/reference/data-storage).

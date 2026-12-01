@@ -1,0 +1,118 @@
+---
+title: Moderation
+description: Kick, ban, mute and warning commands, their storage and their limits.
+---
+
+# Moderation
+
+Moderation commands are enabled by `moderation.enabled`. `/unban` and `/unmute` remain available
+when the section is disabled so an operator can undo old state.
+
+## Commands
+
+```text
+/kick <player> [reason]
+/ban <player> [reason]
+/tempban <player> <duration|reason> [reason]
+/unban <player>
+/mute <player> [duration] [reason]
+/unmute <player>
+/warn <player> <reason>
+/warnings [player]
+```
+
+## Kick and ban
+
+`/kick` disconnects an online player. The default reason is `Kicked by an operator`.
+
+`/ban` resolves an online player or a known offline profile, writes the ban through Pumpkin's ban
+manager and kicks the player if they are online. A reason is optional. With
+`moderation.broadcast_bans = true`, the server also broadcasts a short ban message.
+
+`/tempban` uses the same ban manager with an expiry. It accepts durations such as `30m`, `2h`, `7d`,
+`1d2h30m` or `90s`. A bare number means seconds. If the duration argument does not parse but starts
+with a digit, the command rejects it; if it does not start with a digit, it is treated as the
+reason and `moderation.default_tempban_seconds` is used.
+
+`/unban` resolves the profile or an entry in Pumpkin's ban list, then removes the ban.
+
+Bans are **not** stored in the plugin's player profiles. Pumpkin owns `bans.json` and the ban
+checks.
+
+## Mute
+
+`/mute` sets `muted_until` on the player profile:
+
+- no duration → permanent
+- `10m`, `2h`, `7d` → timed mute
+- a non-duration string in the duration slot is treated as the reason
+
+A muted player cannot send chat or `/msg`/`/reply`. Depending on
+`moderation.mute_blocks_commands`, the command guard may also block ordinary commands; see the
+[configuration reference](/docs/reference/configuration#moderation). Staff should keep an escape
+path for `/msg` to appeal if you enable that option.
+
+`/unmute` clears the mute immediately.
+
+## Warnings
+
+`/warn <player> <reason>` appends a warning to the profile. Each warning stores the reason, the
+staff name and the timestamp. The profile keeps at most 100 warnings; older entries are dropped
+when it grows past that.
+
+`/warnings` with no argument shows your warnings. `/warnings <player>` requires
+`pumpkin.unified.warnings.others` (OP 2). The display shows the 10 newest warnings, newest first.
+
+Warnings older than `moderation.warn_expire_days` are pruned when the player joins. The command
+does not run a background expiry loop.
+
+## Inventory on death
+
+Set:
+
+```toml
+[moderation]
+keep_inventory_on_death = true
+```
+
+The plugin sets the host death event's `keep_inventory` flag. Vanilla still controls the rest of the
+death and respawn flow.
+
+## Duration format
+
+The shared parser accepts:
+
+| Form | Meaning |
+| --- | --- |
+| `30` | 30 seconds |
+| `30s` | 30 seconds |
+| `5m` | 5 minutes |
+| `2h` | 2 hours |
+| `7d` | 7 days |
+| `2w` | 2 weeks |
+| `1mo` | 30 days |
+| `1y` | 365 days |
+| `1d2h30m` | compound duration |
+| `1:30` | 90 seconds |
+| `1:02:03` | 1 hour, 2 minutes, 3 seconds |
+
+A zero duration is rejected for timed bans and mutes. Decimal fractions such as `1.5h` are not
+accepted; use `1h30m`.
+
+## Permissions and limits
+
+| Command | Node | Default |
+| --- | --- | --- |
+| `/kick` | `pumpkin.unified.kick` | OP 3 |
+| `/ban`, `/tempban` | `pumpkin.unified.ban` | OP 3 |
+| `/unban` | `pumpkin.unified.unban` | OP 3 |
+| `/mute`, `/unmute` | `pumpkin.unified.mute` | OP 2 |
+| `/warn` | `pumpkin.unified.warn` | OP 2 |
+| `/warnings` | `pumpkin.unified.warnings` | Allow |
+| `/warnings <other>` | `pumpkin.unified.warnings.others` | OP 2 |
+
+## Not implemented
+
+This plugin does not provide jail, invsee, socialspy, freeze, clearchat or a full staff-chat
+channel. Those need more host inventory/player APIs and are tracked in the roadmap. Use Pumpkin's
+own commands or a separate plugin until they are implemented here.

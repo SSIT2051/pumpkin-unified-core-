@@ -1,0 +1,197 @@
+---
+title: Teleportation, homes and warps
+description: Spawn, homes, warps, TPA and back behavior.
+---
+
+# Teleportation, homes and warps
+
+All teleport commands are registered on the synchronous command thread. Cross-world destinations
+must name a world that Pumpkin has loaded; otherwise the command fails with
+`world '<name>' is not loaded`.
+
+## Spawn
+
+```text
+/spawn
+/setspawn
+```
+
+`/setspawn` stores the sender's current position as the plugin's spawn. `/spawn` uses that saved
+position; if none exists, it falls back to the loaded overworld's spawn location.
+
+<Callout type="warn" title="Spawn scope">
+`/setspawn` does not change Pumpkin's vanilla world spawn or respawn anchor. The current host API
+does not expose a stable world-spawn setter, so Pumpkin's death/respawn behavior stays with the
+server.
+</Callout>
+
+Permissions:
+
+| Command | Node | Default |
+| --- | --- | --- |
+| `/spawn` | `pumpkin.unified.spawn` | Allow |
+| `/setspawn` | `pumpkin.unified.spawn.set` | OP 2 |
+
+## Homes
+
+```text
+/sethome [name]
+/home [name]
+/delhome [name]
+/homes [player]
+```
+
+The default home name is `home`. Names are normalized to lower case and may contain letters, digits,
+`_`, `-` and `.`.
+
+- A player can create at most one home per name; setting the same name moves it.
+- The default limit is `homes.default_limit` (3).
+- The highest `pumpkin.unified.homes.<n>` node a player has raises their limit up to
+  `homes.max_limit` (20). The plugin registers these limit nodes for the host.
+- `homes.allow_cross_world = false` rejects a home in another world.
+- `homes.teleport_cooldown_seconds` is a per-player, global home cooldown, not per home.
+- `/homes` lists your homes. `/homes <player>` needs `pumpkin.unified.home.others`.
+- Homes are saved in `players/<uuid>.json`.
+
+Permissions:
+
+| Command | Node | Default |
+| --- | --- | --- |
+| `/sethome` | `pumpkin.unified.home.set` | Allow |
+| `/home` | `pumpkin.unified.home` | Allow |
+| `/delhome` | `pumpkin.unified.home.delete` | Allow |
+| `/homes` | `pumpkin.unified.home.list` | Allow |
+| `/homes <other>` | `pumpkin.unified.home.others` | OP 3 |
+
+## Warps
+
+```text
+/setwarp <name> [description]
+/delwarp <name>
+/warps [page]
+/warp <name>
+/warp
+```
+
+Warps are global positions stored in `warps.json`. `/warp` without a name lists warps. The list is
+paginated with `warps.list_per_page`.
+
+```json
+{
+  "warps": {
+    "market": {
+      "name": "market",
+      "location": {
+        "world": "minecraft:overworld",
+        "x": 120.5,
+        "y": 70.0,
+        "z": -42.5,
+        "yaw": 90.0,
+        "pitch": 0.0
+      },
+      "permission": "my.server.warp.market",
+      "description": "The server market",
+      "created_by": "Steve",
+      "created_at": 1760000000
+    }
+  }
+}
+```
+
+### Warp permissions
+
+A warp can carry an explicit `permission`. **That node is always enforced**, regardless of
+`warps.per_warp_permissions`.
+
+`warps.per_warp_permissions = true` additionally requires
+`pumpkin.unified.warp.<name>` for warps that do not have an explicit permission. This means you can
+protect one warp without turning on an implicit node for every warp in the table.
+
+`/warps` hides warps the sender cannot use. `/warp <name>` checks the same rule before teleporting.
+
+### Updating a warp
+
+Running `/setwarp <name>` again updates its position. If you leave out the description, the existing
+description is kept; an explicit permission is also preserved. Use the file or delete/recreate the
+warp if you need to remove one.
+
+### Cooldowns and failure behavior
+
+`warps.teleport_cooldown_seconds` is per player and global across warps. The cooldown is set only
+after a successful teleport call. A missing world, invalid location or host rejection leaves the
+player where they were and does not start the cooldown.
+
+| Command | Node | Default |
+| --- | --- | --- |
+| `/warp` | `pumpkin.unified.warp` | Allow |
+| `/setwarp` | `pumpkin.unified.warp.set` | OP 2 |
+| `/delwarp` | `pumpkin.unified.warp.delete` | OP 2 |
+| `/warps` | `pumpkin.unified.warp.list` | Allow |
+
+## Teleport requests (TPA)
+
+```text
+/tpa <player>
+/tpahere <player>
+/tpaccept [player]
+/tpdeny [player]
+/tptoggle
+```
+
+- `/tpa` asks to teleport **to** the target.
+- `/tpahere` asks the target to teleport **to you**.
+- `/tpaccept` accepts the oldest valid request. With a player name, it accepts that player's request.
+- `/tpdeny` rejects a request.
+- `/tptoggle` disables or re-enables incoming requests for the sender.
+- Requests expire after `tpa.timeout_seconds`.
+- `tpa.cross_world = false` rejects requests between worlds.
+- `tpa.allow_tpahere = false` disables `/tpahere`.
+- A single sender/target pair can have at most 50 pending requests, guarded by the plugin.
+
+## Admin teleports
+
+```text
+/tp <target>
+/tp <source> <target>
+/tphere <target>
+/tppos <x> <y> <z>
+/back
+/near [radius]
+/kill [player]
+```
+
+`/back` prefers the player's last death location, then the previous location saved by a plugin
+teleport. It clears the stored death location after use and records the position it left as the next
+`/back` target. `/kill` without a player kills the sender.
+
+`/near` defaults to 100 blocks and clamps the radius to 1-1000. Vanished players are hidden unless
+the sender has `pumpkin.unified.vanish.see`.
+
+Permissions for admin teleports: `pumpkin.unified.tp` (OP 2), `pumpkin.unified.tp.others` (OP 3),
+`pumpkin.unified.tphere` (OP 2), `pumpkin.unified.tppos` (OP 2), `pumpkin.unified.back` (allow),
+`pumpkin.unified.near` (allow), `pumpkin.unified.kill` (OP 2), `pumpkin.unified.kill.others` (OP 3).
+
+## Configuration
+
+```toml
+[homes]
+enabled = true
+default_limit = 3
+max_limit = 20
+teleport_cooldown_seconds = 0
+allow_cross_world = true
+
+[warps]
+enabled = true
+teleport_cooldown_seconds = 0
+per_warp_permissions = false
+list_per_page = 10
+
+[tpa]
+enabled = true
+timeout_seconds = 60
+cross_world = true
+allow_tpahere = true
+```
+
+See [Configuration reference](/docs/reference/configuration) for the full file.

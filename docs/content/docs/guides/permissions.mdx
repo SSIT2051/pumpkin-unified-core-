@@ -1,0 +1,192 @@
+---
+title: Permissions
+description: Manage groups, users, weights, parents, prefixes and permission nodes with /perm.
+---
+
+# Permissions
+
+Pumpkin Unified Core has a LuckPerms-style permission store inside the plugin. Commands use the
+`/perm` root; `/perms`, `/permissions` and `/lp` are aliases. The root command requires
+`pumpkin.unified.admin` (OP 4).
+
+## How resolution works
+
+1. A user's own node is checked first. An exact node wins; otherwise the most specific wildcard wins.
+2. If the user has no opinion, the user's groups are checked in descending weight order, then by
+   name for equal weights.
+3. Parent groups are included transitively. The `default` group is always in the set, even when a
+   player has another group.
+4. If no entry exists, the plugin returns no opinion and Pumpkin's registered default applies.
+
+Wildcards are prefix patterns ending in `*`:
+
+- `*` matches every node.
+- `pumpkin.unified.home.*` matches `pumpkin.unified.home`, `pumpkin.unified.home.set` and any other
+  node with that prefix.
+- An exact negative node beats a broader wildcard: `pumpkin.unified.ban = false` overrides
+  `pumpkin.* = true`.
+- Wildcards are not a glob language. The only special character is a trailing `*`.
+
+The host prefixes command permission nodes with the plugin name (`Pumpkin Unified Core:...`) for
+registration. The plugin strips that prefix before resolving group/user data, so store the shorter
+`pumpkin.unified.*` nodes in `permissions.json`.
+
+## Group commands
+
+```text
+/perm group list
+/perm group info <group>
+/perm group create <group> [weight]
+/perm group delete <group>
+/perm group parent add <group> <parent>
+/perm group parent remove <group> <parent>
+/perm group perm set <group> <node> [true|false]
+/perm group perm unset <group> <node>
+/perm group weight <group> <weight>
+/perm group prefix <group> <text...>
+/perm group suffix <group> <text...>
+```
+
+The group name is normalized to lower case and must be a safe key. `create` defaults to weight `0`.
+`set` defaults to `true`; explicitly pass `false` to deny a node. `unset` removes the entry, which is
+different from setting it to `false`: an unset node falls through to the next group or host default.
+
+`prefix` and `suffix` accept up to 64 characters and the usual legacy/hex colour codes. They are
+shown in chat formatting and are not permission checks.
+
+Examples:
+
+```text
+/perm group create vip 10
+/perm group parent add vip default
+/perm group perm set vip pumpkin.unified.fly true
+/perm group perm set vip pumpkin.unified.home.* true
+/perm group prefix vip &7[VIP] 
+/perm group suffix vip &7 |
+/perm group info vip
+```
+
+## User commands
+
+```text
+/perm user list
+/perm user info <player>
+/perm user group add <player> <group>
+/perm user group remove <player> <group>
+/perm user perm set <player> <node> [true|false]
+/perm user perm unset <player> <node>
+/perm user prefix <player> <text...>
+/perm user suffix <player> <text...>
+```
+
+Users are stored by UUID. The command resolves an online player or a known offline profile by name.
+An unknown name must at least have a profile before its user data is useful; joining once creates
+one.
+
+Examples:
+
+```text
+/perm user Steve group add admin
+/perm user Steve perm set pumpkin.unified.fly false
+/perm user Steve prefix &eSteve
+/perm user Steve info
+```
+
+## LuckPerms-style order
+
+The parser accepts the common LuckPerms ordering in addition to the compact form above:
+
+```text
+/perm group vip permission set pumpkin.unified.fly true
+/perm group vip parent add default
+/perm group vip meta prefix set [VIP]
+/perm group vip setweight 10
+
+/perm user Steve permission set pumpkin.unified.fly true
+/perm user Steve parent add admin
+/perm user Steve meta suffix set VIP
+```
+
+These are compatibility shorthands, not a full LuckPerms command surface. Tracks, contexts,
+temporary permissions, bulk import/export and the web editor are not implemented.
+
+## Default group and inherited defaults
+
+The `default` group cannot be deleted. It is always included for every user, even if the user has
+other groups. This makes it safe to put baseline nodes there, for example:
+
+```text
+/perm group perm set default pumpkin.unified.home true
+```
+
+The highest-weight effective group becomes the player's primary group for chat formatting. Ties are
+broken by group name.
+
+## Parent cycles
+
+Adding a parent checks for cycles. If `admin` already inherits from `staff`, adding `staff` as a
+parent of `admin` is rejected. The loader also validates the file at startup and reports cycles; a
+cycle in a hand-edited file cannot make resolution loop forever.
+
+## Permission files
+
+`permissions.json` has this shape:
+
+```json
+{
+  "groups": {
+    "default": {
+      "name": "default",
+      "weight": 0,
+      "parents": [],
+      "permissions": {
+        "pumpkin.unified.spawn": true
+      },
+      "prefix": "",
+      "suffix": ""
+    },
+    "vip": {
+      "name": "vip",
+      "weight": 10,
+      "parents": ["default"],
+      "permissions": {
+        "pumpkin.unified.fly": true
+      },
+      "prefix": "&7[VIP] ",
+      "suffix": ""
+    }
+  },
+  "users": {
+    "00000000-0000-0000-0000-000000000000": {
+      "groups": ["vip"],
+      "permissions": {
+        "pumpkin.unified.fly": false
+      },
+      "prefix": null,
+      "suffix": null
+    }
+  }
+}
+```
+
+The loader trims names, lowercases nodes and keys, removes empty or whitespace-containing nodes,
+caps group/user/parent/permission counts and drops invalid entries. A corrupt file is backed up and
+reported instead of crashing the server.
+
+## Applying changes
+
+- `/perm ...` mutation commands update memory and save `permissions.json` immediately.
+- `/puc reload` reloads the file from disk, useful after hand editing.
+- `/perm reload` reloads only permissions.
+- Prefix changes appear in chat and tab on the next formatted message/update.
+- Host-registered content nodes for warps, kits and home limits are refreshed on `/puc reload`.
+
+## Aliases and compatibility
+
+Each catalog node can have EssentialsX and CMI aliases. With
+`permissions.essentials_aliases = true`, both the canonical node and the aliases answer checks. For
+example, `essentials.fly` and `cmi.command.fly` can be used alongside
+`pumpkin.unified.fly`. Prefer the canonical node in new setups.
+
+The full catalog, default values and aliases are on the
+[permission reference](/docs/reference/permissions) page.

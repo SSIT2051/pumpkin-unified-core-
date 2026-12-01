@@ -1,0 +1,112 @@
+---
+title: Chat, messages and tab list
+description: Formatting, placeholders, filtering, private messages and tab header/footer behavior.
+---
+
+# Chat, messages and tab list
+
+## Chat formatting
+
+`chat.enabled` turns the plugin's chat handling on. The host still emits its own chat event; the
+plugin can modify or cancel it.
+
+```toml
+[chat]
+enabled = true
+format = "{prefix}{name}{suffix}&7: &f{message}"
+override_vanilla = true
+max_length = 256
+blocked_words = []
+local_range = 0.0
+```
+
+- If `override_vanilla = false` or `format` is empty, the plugin leaves the vanilla chat message
+  alone.
+- `max_length` is counted in Unicode scalar values, not bytes. A longer message is cancelled and the
+  sender receives an explanation.
+- `{name}`, `{display}`, `{group}`, `{prefix}`, `{suffix}`, `{message}`, `{world}`, `{online}` and
+  `{max}` are replaced in one pass. A placeholder written inside a player's message is not expanded
+  again.
+- `local_range = 0.0` means global chat. A positive value limits delivery to players within that
+  many blocks in the same world; the sender always sees their own message.
+- Muted players are stopped before formatting: their message is cancelled and they receive a muted
+  notice.
+- `blocked_words` replaces matching runs with `***`. The match is case-insensitive ASCII. Players
+  with `pumpkin.unified.chat.bypass` skip censoring.
+- Players with `pumpkin.unified.chat.color` may use legacy `&` colour codes and hex codes. Other
+  players have their message colour codes escaped, so they cannot inject formatting.
+
+## Private messages
+
+```text
+/msg <player> <message>      aliases: /tell /whisper /w
+/reply <message>             alias: /r
+/broadcast <message>         alias: /bc
+```
+
+`/msg` requires the target to be online and refuses messaging yourself. `/reply` uses the last
+person who messaged you or the last person you messaged. Both update the reply state for each side.
+Messages use `chat.max_length` and are refused while muted.
+
+`/broadcast` is intended for staff; see the permission table. Console can use it. The configured
+prefix is added by the normal message path.
+
+## Player information
+
+```text
+/list          alias: /who
+/whois <player>
+/seen <player>
+/ping [player]
+/playtime [player]
+/afk
+/motd
+/rules
+```
+
+- `/list` hides vanished players unless the sender has `pumpkin.unified.vanish.see`; AFK players are
+  marked.
+- `/whois` shows the profile name, UUID, primary group, balance, first join, last seen, playtime,
+  home count and warning count. The IP line is only shown with `pumpkin.unified.whois.ip`.
+- `/ping` and `/playtime` work on yourself without an argument and on another player with a name.
+- `/afk` toggles AFK manually. Moving, chatting, using commands, and successful teleports clear it.
+- `/motd` uses `general.motd`; when empty, it falls back to the server MOTD.
+- `/rules` prints `general.rules`.
+
+## Tab header and footer
+
+```toml
+[tab]
+enabled = true
+update_seconds = 5
+header = "&6Pumpkin &7| &f{online}/{max}"
+footer = "&7TPS &a{tps} &8| &7Ping &a{ping}ms"
+```
+
+Placeholders: `{online}`, `{max}`, `{tps}`, `{ping}`, `{player}`, `{playtime}` and `{group}`.
+
+- The task refreshes every `update_seconds` (1-300).
+- Joining players get an immediate update.
+- Disabling tab formatting now clears the header and footer on the next update instead of leaving
+  stale text on screen.
+- Playtime includes the current session.
+
+## Permissions
+
+| Action | Node | Default |
+| --- | --- | --- |
+| Private messages | `pumpkin.unified.msg` | Allow |
+| Broadcast | `pumpkin.unified.broadcast` | OP 2 |
+| Player list | `pumpkin.unified.list` | Allow |
+| Player info | `pumpkin.unified.whois` | Allow |
+| IP in `/whois` | `pumpkin.unified.whois.ip` | OP 2 |
+| Last seen | `pumpkin.unified.seen` | Allow |
+| Ping | `pumpkin.unified.ping` | Allow |
+| Playtime | `pumpkin.unified.playtime` | Allow |
+| AFK | `pumpkin.unified.afk` | Allow |
+| MOTD / rules | `pumpkin.unified.motd`, `pumpkin.unified.rules` | Allow |
+| Chat colours | `pumpkin.unified.chat.color` | OP 2 |
+| Chat filter bypass | `pumpkin.unified.chat.bypass` | OP 2 |
+| See vanished players | `pumpkin.unified.vanish.see` | OP 2 |
+
+See the full [permission catalog](/docs/reference/permissions) for aliases and defaults.

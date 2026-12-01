@@ -1,0 +1,99 @@
+---
+title: Permission reference
+description: Every permission node registered by Pumpkin Unified Core, with defaults and compatibility aliases.
+---
+
+# Permission reference
+
+The plugin registers these nodes with Pumpkin. `Allow` means the node is granted when no group or user entry exists; `OP 2`, `OP 3` and `OP 4` follow Pumpkin operator levels. Group and user entries override these defaults.
+
+| Node | Default | Description | Compatibility aliases |
+| --- | --- | --- | --- |
+| `pumpkin.unified.admin` | OP 4 | Reload the plugin and manage groups | `essentials.reload`, `cmi.command.reload` |
+| `pumpkin.unified.afk` | Allow | Toggle AFK | `essentials.afk`, `cmi.command.afk` |
+| `pumpkin.unified.back` | Allow | Return to the previous location | `essentials.back`, `cmi.command.back` |
+| `pumpkin.unified.ban` | OP 3 | Ban players | `essentials.ban`, `cmi.command.ban` |
+| `pumpkin.unified.broadcast` | OP 2 | Broadcast messages | `essentials.broadcast`, `cmi.command.broadcast` |
+| `pumpkin.unified.build` | Allow | Build when protection is enabled | — |
+| `pumpkin.unified.chat.bypass` | OP 2 | Bypass chat filtering | — |
+| `pumpkin.unified.chat.color` | OP 2 | Use colour codes in chat | — |
+| `pumpkin.unified.economy.admin` | OP 3 | Give, take and set balances | `essentials.eco`, `cmi.command.eco` |
+| `pumpkin.unified.economy.balance` | Allow | Check balances | `essentials.balance`, `cmi.command.balance` |
+| `pumpkin.unified.economy.baltop` | Allow | View the balance leaderboard | `essentials.baltop`, `cmi.command.baltop` |
+| `pumpkin.unified.economy.pay` | Allow | Pay other players | `essentials.pay`, `cmi.command.pay` |
+| `pumpkin.unified.feed` | OP 2 | Feed players | `essentials.feed`, `cmi.command.feed` |
+| `pumpkin.unified.feed.others` | OP 2 | Feed other players | — |
+| `pumpkin.unified.fly` | OP 2 | Toggle flight | `essentials.fly`, `cmi.command.fly` |
+| `pumpkin.unified.fly.others` | OP 2 | Toggle flight for other players | — |
+| `pumpkin.unified.gamemode` | OP 2 | Change your own game mode | `essentials.gamemode`, `cmi.command.gamemode` |
+| `pumpkin.unified.gamemode.others` | OP 3 | Change another player's game mode | — |
+| `pumpkin.unified.god` | OP 3 | Toggle damage immunity | `essentials.god`, `cmi.command.god` |
+| `pumpkin.unified.god.others` | OP 3 | Toggle damage immunity for other players | — |
+| `pumpkin.unified.heal` | OP 2 | Heal players | `essentials.heal`, `cmi.command.heal` |
+| `pumpkin.unified.heal.others` | OP 2 | Heal other players | — |
+| `pumpkin.unified.home` | Allow | Use /home | `essentials.home`, `cmi.command.home` |
+| `pumpkin.unified.home.delete` | Allow | Delete homes | `essentials.delhome`, `cmi.command.delhome` |
+| `pumpkin.unified.home.list` | Allow | List homes | `essentials.homes`, `cmi.command.homes` |
+| `pumpkin.unified.home.others` | OP 3 | View other players' homes | — |
+| `pumpkin.unified.home.set` | Allow | Create homes | `essentials.sethome`, `cmi.command.sethome` |
+| `pumpkin.unified.info` | Allow | Show plugin information | `essentials.help`, `cmi.command.cmi` |
+| `pumpkin.unified.kick` | OP 3 | Kick players | `essentials.kick`, `cmi.command.kick` |
+| `pumpkin.unified.kill` | OP 2 | Kill yourself | `essentials.kill`, `cmi.command.kill` |
+| `pumpkin.unified.kill.others` | OP 3 | Kill another player | `essentials.kill.others` |
+| `pumpkin.unified.kit` | Allow | Claim kits | `essentials.kit`, `cmi.command.kit` |
+| `pumpkin.unified.kit.admin` | OP 2 | Create and delete kits | `essentials.createkit`, `cmi.command.createkit` |
+| `pumpkin.unified.list` | Allow | List online players | `essentials.list`, `cmi.command.list` |
+| `pumpkin.unified.motd` | Allow | Show the server MOTD | `essentials.motd`, `cmi.command.motd` |
+| `pumpkin.unified.msg` | Allow | Send private messages | `essentials.msg`, `cmi.command.msg` |
+| `pumpkin.unified.mute` | OP 2 | Mute and unmute players | `essentials.mute`, `cmi.command.mute` |
+| `pumpkin.unified.near` | Allow | List nearby players | `essentials.near`, `cmi.command.near` |
+| `pumpkin.unified.ping` | Allow | Check your ping | `essentials.ping`, `cmi.command.ping` |
+| `pumpkin.unified.playtime` | Allow | Check playtime | `essentials.playtime`, `cmi.command.playtime` |
+| `pumpkin.unified.rules` | Allow | Show the server rules | `essentials.rules`, `cmi.command.rules` |
+| `pumpkin.unified.seen` | Allow | Check when a player was last online | `essentials.seen`, `cmi.command.seen` |
+| `pumpkin.unified.spawn` | Allow | Use /spawn | `essentials.spawn`, `cmi.command.spawn` |
+| `pumpkin.unified.spawn.set` | OP 2 | Set the server spawn | `essentials.setspawn`, `cmi.command.setspawn` |
+| `pumpkin.unified.speed` | OP 2 | Change walk and fly speed | `essentials.speed`, `cmi.command.speed` |
+| `pumpkin.unified.speed.others` | OP 2 | Change another player's speed | — |
+| `pumpkin.unified.tp` | OP 2 | Teleport yourself or another player | `essentials.tp`, `cmi.command.tp` |
+| `pumpkin.unified.tp.others` | OP 3 | Teleport a player other than yourself | `essentials.tp.others` |
+| `pumpkin.unified.tpa` | Allow | Send teleport requests | `essentials.tpa`, `cmi.command.tpa` |
+| `pumpkin.unified.tpaccept` | Allow | Accept teleport requests | `essentials.tpaccept`, `cmi.command.tpaccept` |
+| `pumpkin.unified.tpahere` | Allow | Ask players to teleport to you | `essentials.tpahere`, `cmi.command.tpahere` |
+| `pumpkin.unified.tpdeny` | Allow | Deny teleport requests | `essentials.tpdeny`, `cmi.command.tpdeny` |
+| `pumpkin.unified.tphere` | OP 2 | Teleport a player to you | `essentials.tphere`, `cmi.command.tphere` |
+| `pumpkin.unified.tppos` | OP 2 | Teleport to coordinates | `essentials.tppos`, `cmi.command.tppos` |
+| `pumpkin.unified.tptoggle` | Allow | Toggle incoming teleport requests | `essentials.tptoggle`, `cmi.command.tptoggle` |
+| `pumpkin.unified.unban` | OP 3 | Remove bans | `essentials.unban`, `cmi.command.unban` |
+| `pumpkin.unified.vanish` | OP 2 | Hide from other players | `essentials.vanish`, `cmi.command.vanish` |
+| `pumpkin.unified.vanish.see` | OP 2 | See vanished players in the world | `essentials.vanish.see` |
+| `pumpkin.unified.warn` | OP 2 | Warn players | `essentials.warn`, `cmi.command.warn` |
+| `pumpkin.unified.warnings` | Allow | View your own warnings | `essentials.warnings`, `cmi.command.warnings` |
+| `pumpkin.unified.warnings.others` | OP 2 | View another player's warnings | — |
+| `pumpkin.unified.warp` | Allow | Use /warp | `essentials.warp`, `cmi.command.warp` |
+| `pumpkin.unified.warp.delete` | OP 2 | Delete warps | `essentials.delwarp`, `cmi.command.delwarp` |
+| `pumpkin.unified.warp.list` | Allow | List warps | `essentials.warps`, `cmi.command.warps` |
+| `pumpkin.unified.warp.set` | OP 2 | Create warps | `essentials.setwarp`, `cmi.command.setwarp` |
+| `pumpkin.unified.whois` | OP 2 | Inspect player details | `essentials.whois`, `cmi.command.whois` |
+| `pumpkin.unified.whois.ip` | OP 2 | See IP addresses in /whois | — |
+
+## Dynamic content nodes
+
+These nodes are created from your data rather than the fixed catalog:
+
+| Node | Default | Meaning |
+| --- | --- | --- |
+| `pumpkin.unified.homes.<n>` | Deny | Allow up to `n` homes; the handler checks the highest granted value up to `homes.max_limit`. |
+| `pumpkin.unified.warp.<name>` | Deny | Implicit per-warp check, used when `warps.per_warp_permissions = true` and the warp has no explicit `permission`. |
+| custom warps `permission` | Deny | Explicit node stored on a warp; always enforced when present. |
+| custom kit `permission` | Deny | Explicit node stored on a kit; enforced when present. |
+| custom `protection.build_permission` | Deny | Build permission when `protection.enabled` is true. |
+
+## Wildcards and aliases
+
+- Wildcard entries live in group/user data, not in the catalog: `*`, `pumpkin.*`, `pumpkin.unified.home.*`.
+- A trailing `*` is the only wildcard form. The most specific matching prefix wins; an exact node beats every wildcard.
+- Compatibility aliases are registered when `permissions.essentials_aliases = true`. Prefer the canonical `pumpkin.unified.*` nodes in new setups.
+- The host namespaces registered command permissions as `Pumpkin Unified Core:<node>`. Group and user files store the shorter node; the handler strips the host prefix before lookup.
+
+See [Permissions guide](/docs/guides/permissions) for group/user commands and resolution rules.

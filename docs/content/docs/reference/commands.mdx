@@ -1,0 +1,135 @@
+---
+title: Command reference
+description: Every command, alias and permission root registered by Pumpkin Unified Core.
+---
+
+# Command reference
+
+Console may run any command without a leading slash and passes permission checks. In game, replace
+the leading `/` with nothing only when using the server console.
+
+## Plugin management
+
+| Command | What it does | Permission |
+| --- | --- | --- |
+| `/puc` | Show the command overview | `pumpkin.unified.info` |
+| `/puc help` | Same overview | `pumpkin.unified.info` |
+| `/puc info` | Version, uptime, counts, TPS, storage path and feature switches | `pumpkin.unified.info` |
+| `/puc version` | Version string | `pumpkin.unified.info` |
+| `/puc reload` | Reload config and data files, re-register content permissions, restart tasks | `pumpkin.unified.admin` |
+
+Aliases for the root: `/pumpkinunified`, `/unified`, `/cmi`.
+
+## Spawn, homes and warps
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/spawn` | Teleport to the plugin spawn | `pumpkin.unified.spawn` |
+| `/setspawn` | Save your position as the plugin spawn | `pumpkin.unified.spawn.set` |
+| `/sethome` | `/sethome [name]` | `pumpkin.unified.home.set` |
+| `/home` | `/home [name]` | `pumpkin.unified.home` |
+| `/delhome` | `/delhome [name]` | `pumpkin.unified.home.delete` |
+| `/homes` | `/homes [player]` | `pumpkin.unified.home.list` / `.others` for another player |
+| `/setwarp` | `/setwarp <name> [description]` | `pumpkin.unified.warp.set` |
+| `/delwarp` | `/delwarp <name>` | `pumpkin.unified.warp.delete` |
+| `/warps` | `/warps [page]` | `pumpkin.unified.warp.list` |
+| `/warp` | `/warp [name]` | `pumpkin.unified.warp` plus any warp-specific permission |
+
+## Teleport requests and admin movement
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/tpa` | `/tpa <player>` | `pumpkin.unified.tpa` |
+| `/tpahere` | `/tpahere <player>` | `pumpkin.unified.tpahere` |
+| `/tpaccept` | `/tpaccept [player]` | `pumpkin.unified.tpaccept` |
+| `/tpdeny` | `/tpdeny [player]` | `pumpkin.unified.tpdeny` |
+| `/tptoggle` | Toggle incoming requests | `pumpkin.unified.tptoggle` |
+| `/tp` | `/tp <target>` or `/tp <source> <target>` | `pumpkin.unified.tp`; `.others` for a source other than yourself |
+| `/tphere` | `/tphere <player>` | `pumpkin.unified.tphere` |
+| `/tppos` | `/tppos <x> <y> <z>` | `pumpkin.unified.tppos` |
+| `/back` | Return to the death or previous location | `pumpkin.unified.back` |
+| `/near` | `/near [radius]` | `pumpkin.unified.near` |
+| `/kill` | `/kill [player]`; alias `/suicide` | `pumpkin.unified.kill`; `.others` for another player |
+
+## Economy
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/balance` | `/balance [player]`; aliases `/bal`, `/money` | `pumpkin.unified.economy.balance`; another player uses `pumpkin.unified.economy.admin` |
+| `/pay` | `/pay <player> <amount> [reason]` | `pumpkin.unified.economy.pay` |
+| `/baltop` | `/baltop [page]`; alias `/balancetop` | `pumpkin.unified.economy.baltop` |
+| `/eco give` | `/eco give <player> <amount>` | `pumpkin.unified.economy.admin` |
+| `/eco take` | `/eco take <player> <amount>` | `pumpkin.unified.economy.admin` |
+| `/eco set` | `/eco set <player> <amount>` | `pumpkin.unified.economy.admin` |
+
+## Kits
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/kit` | `/kit [name]` or `/kit list` | `pumpkin.unified.kit` plus a kit's explicit `permission` |
+| `/kits` | List kits | `pumpkin.unified.kit` |
+| `/createkit` | `/createkit <name>` | `pumpkin.unified.kit.admin` |
+| `/delkit` | `/delkit <name>` | `pumpkin.unified.kit.admin` |
+
+## Game mode and player state
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/gamemode` | `/gamemode <mode> [player]`; alias `/gm` | `pumpkin.unified.gamemode`; `.others` for another player |
+| `/gmc`, `/gms`, `/gma`, `/gmsp` | `/gmc [player]`, etc. | Same node with the matching mode |
+| `/fly` | `/fly [player]` | `pumpkin.unified.fly`; `.others` |
+| `/god` | `/god [player]` | `pumpkin.unified.god`; `.others` |
+| `/heal` | `/heal [player]` | `pumpkin.unified.heal`; `.others` |
+| `/feed` | `/feed [player]` | `pumpkin.unified.feed`; `.others` |
+| `/speed` | `/speed <0-10> [player]` | `pumpkin.unified.speed`; `.others` |
+| `/vanish` | Toggle vanish; alias `/v` | `pumpkin.unified.vanish` |
+| `/near` | `/near [radius]` | `pumpkin.unified.near` |
+| `/kill` | `/kill [player]` | `pumpkin.unified.kill`; `.others` |
+
+## Moderation
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/kick` | `/kick <player> [reason]` | `pumpkin.unified.kick` |
+| `/ban` | `/ban <player> [reason]` | `pumpkin.unified.ban` |
+| `/tempban` | `/tempban <player> <duration> [reason]` | `pumpkin.unified.ban` |
+| `/unban` | `/unban <player>`; alias `/pardon` | `pumpkin.unified.unban` |
+| `/mute` | `/mute <player> [duration] [reason]` | `pumpkin.unified.mute` |
+| `/unmute` | `/unmute <player>` | `pumpkin.unified.mute` |
+| `/warn` | `/warn <player> <reason>` | `pumpkin.unified.warn` |
+| `/warnings` | `/warnings [player]` | `pumpkin.unified.warnings`; `.others` |
+
+## Chat and information
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/msg` | `/msg <player> <message>`; aliases `/tell`, `/whisper`, `/w` | `pumpkin.unified.msg` |
+| `/reply` | `/reply <message>`; alias `/r` | `pumpkin.unified.reply` |
+| `/broadcast` | `/broadcast <message>`; alias `/bc` | `pumpkin.unified.broadcast` |
+| `/list` | Online players; alias `/who` | `pumpkin.unified.list` |
+| `/whois` | `/whois <player>` | `pumpkin.unified.whois`; IP line needs `.ip` |
+| `/seen` | `/seen <player>` | `pumpkin.unified.seen` |
+| `/ping` | `/ping [player]` | `pumpkin.unified.ping` |
+| `/playtime` | `/playtime [player]` | `pumpkin.unified.playtime` |
+| `/afk` | Toggle AFK | `pumpkin.unified.afk` |
+| `/motd` | Show the MOTD | `pumpkin.unified.motd` |
+| `/rules` | Show the rules | `pumpkin.unified.rules` |
+
+## Permissions
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/perm` | `/perm` or `/perm help` | `pumpkin.unified.admin` |
+| `/perm group ...` | Groups, parents, nodes, weight, prefix/suffix | `pumpkin.unified.admin` |
+| `/perm user ...` | User groups, nodes, prefix/suffix | `pumpkin.unified.admin` |
+| `/perm reload` | Reload `permissions.json` | `pumpkin.unified.admin` |
+
+Aliases: `/perms`, `/permissions`, `/lp`.
+
+## Console-only notes
+
+- Player-only commands such as `/balance`, `/home`, `/kit`, `/sethome` and `/pay` fail cleanly from
+  console with `Only players can use this command.`
+- `/eco`, `/perm`, `/puc reload`, `/ban`, `/unban` and `/broadcast` work from console.
+- Command names are case-insensitive. Arguments shown as `[name]` are optional; `<name>` is
+  required.

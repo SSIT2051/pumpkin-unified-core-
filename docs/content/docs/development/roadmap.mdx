@@ -1,0 +1,71 @@
+---
+title: Roadmap and scope
+description: What is implemented, what is deliberately deferred and why.
+---
+
+# Roadmap and scope
+
+The original CMI split describes roughly eight plugins. Pumpkin Unified Core currently implements
+the parts that map cleanly to the stable Pumpkin `0.2.1` WIT.
+
+## Status matrix
+
+| CMI-style module | Status in PUC | Notes |
+| --- | --- | --- |
+| Server basics / core commands | Implemented | spawn, homes, warps, TPA, kits, fly, god, economy |
+| Chat and tab formatter | Implemented | format, local range, filtering, messages, tab header/footer |
+| Staff tools / moderation | Partial | vanish, kick, ban, tempban, mute, warnings; no invsee, jail or socialspy |
+| Permissions | Implemented | groups, users, weights, parents, prefixes, wildcards; no contexts/tracks |
+| Scheduler | Partial | announcements and arbitrary console tasks; no cron syntax or per-task permissions |
+| Player tracker | Partial | playtime, first join, last seen, IP history, warnings; no block/item audit log |
+| Holograms | Not implemented | needs stable display-entity APIs and per-viewer visibility |
+| Portals | Not implemented | needs block/region events and safe cross-world teleport rules |
+| Interactive blocks | Not implemented | needs block-use events, sign editing and armour-stand pose APIs |
+
+## Why these are deferred
+
+These are not missing because the code is unfinished; they are missing because implementing them
+against an early API would create behavior that breaks on the next host release.
+
+- **Holograms** need a persistent display entity, text component and per-player visibility model.
+  Without those, a "hologram" would have to be faked with chat or item entities, which is not
+  compatible with CMI or DecentHolograms.
+- **Portals** need reliable block break/place/use events, entity movement checks and a destination
+  model. A partial implementation would silently teleport players in the wrong dimension.
+- **Interactive blocks** need block-use cancellation, command-sign editing and armour-stand pose
+  data. The host's current event surface is not enough for the full feature.
+- **Invsee and offline inventory editing** need careful inventory ownership and save semantics. A
+  wrong implementation can duplicate or delete items.
+- **Full audit logging** needs a bounded append-only store and event coverage for blocks, items and
+  commands. The current profile files are not the right place for that volume.
+
+## Near-term work
+
+1. Keep the `0.2.1` line green on the released host and test each new Pumpkin release explicitly.
+2. Improve the real-client checklist and record the tested release in the README.
+3. Add a small, tested import path for the flat data formats (not a guessed NBT converter).
+4. Revisit holograms/portals only when the host exposes the required operations.
+5. Keep the command/permission catalog generated from source so docs cannot drift.
+
+## Longer-term migration
+
+When the host moves to the `0.2.x` WIT and `wasm32-wasip3`:
+
+- adopt the new crate and WIT in a dedicated branch,
+- keep `puc-core` unchanged where possible,
+- port adapter calls and event payloads,
+- re-run the live boot matrix and client checklist,
+- update the compatibility page and CI target.
+
+Do not combine that migration with gameplay changes in one review.
+
+## Non-goals
+
+- Bukkit/Spigot/Fabric plugin compatibility.
+- Vault or PlaceholderAPI.
+- A web admin panel.
+- A distributed multi-server economy or permissions database.
+- Replacing Pumpkin's world spawn, ban manager or player-list implementation.
+
+If you need one of these, it should be a separate plugin with its own storage and API surface, not
+another hidden branch inside this one.

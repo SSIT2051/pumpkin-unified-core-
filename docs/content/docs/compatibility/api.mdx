@@ -1,0 +1,117 @@
+---
+title: Compatibility and API
+description: The real Pumpkin plugin ABI, version pinning and what to check before upgrading.
+---
+
+# Compatibility and API
+
+## Short version
+
+There is **no plugin API 2.0**. The published crate line is `pumpkin-plugin-api 0.2.1`, which uses WIT
+`plugin@0.1.0`. The current Pumpkin `master` is on the `0.2.2` crate line and the API is still marked
+early and subject to change.
+
+This plugin pins the published `0.2.1` crate and builds for **`wasm32-wasip2`**, the WASI target
+supported by the released WIT `0.1.0` host.
+
+| Component | Value |
+| --- | --- |
+| Plugin API crate | `pumpkin-plugin-api 0.2.1` |
+| WIT package | `plugin@0.1.0` |
+| Build target | `wasm32-wasip2` |
+| Tested server release | Pumpkin `0.2.2+26.3-26.60` |
+| Minecraft line | 26.3 / Java protocol 777 |
+| Host feature flag | none |
+| Capabilities | `fs.read.data`, `fs.write.data` |
+
+## The `wasip2` / `wasip3` confusion
+
+The official Rust guide currently shows `wasm32-wasip3` because it follows the newer `0.2.x` WIT
+line. The released `0.2.2+26.3-26.60` host links WASI 0.2 for WIT `0.1.0`. A `wasm32-wasip3` build is
+rejected with:
+
+```text
+Plugin API 0.1 supports WASI 0.2 only
+```
+
+The `wasm32-wasip2` build loads and runs on that release. Do not change the target just because the
+guide says `wasip3`; check which WIT and host release you actually have.
+
+## Official sources
+
+- [Plugin introduction](https://docs.pumpkinmc.org/plugin-dev/introduction)
+- [Creating a Rust project](https://docs.pumpkinmc.org/plugin-dev/rust/creating-project)
+- [Plugin configuration](https://docs.pumpkinmc.org/config/plugins)
+- [Pumpkin repository](https://github.com/Pumpkin-MC/Pumpkin)
+- [Pumpkin documentation repository](https://github.com/Pumpkin-MC/Pumpkin-Docs)
+
+The Pumpkin API is not a stable public standard yet. Treat these notes as a snapshot, not a
+promise that `0.2.2` and later will keep the same types.
+
+## Why this plugin uses the Wasm loader
+
+Pumpkin can load native libraries and Wasm components. This project uses the Wasm component because:
+
+- the host enforces capability permissions;
+- the plugin cannot access the network, environment or arbitrary files;
+- the same artifact is portable across platforms;
+- a bad plugin can be bounded by the host's fuel/limits rather than the JVM.
+
+The cost is that the host must expose every game operation the plugin needs. If an API is missing,
+the plugin cannot safely invent it. That is why some CMI features are absent instead of patched in
+with unsafe shortcuts.
+
+## Host capability configuration
+
+`pumpkin.toml`:
+
+```toml
+[plugins]
+enabled = true
+hot_reload = false
+ask_permission_confirmation = false
+allow_unsigned = true
+allowed_permissions = ["fs.read.data", "fs.write.data"]
+blocked_permissions = []
+inherit_env = false
+```
+
+Use signed plugins in production if your host supports it. The two `fs.*.data` capabilities are the
+only ones requested. `inherit_env = false` is intentional: the plugin has no reason to read the
+server environment.
+
+## Permission namespace
+
+The host prefixes registered command permissions with the plugin display name:
+`Pumpkin Unified Core:pumpkin.unified.*`. The plugin strips that prefix before resolving group and
+user entries, so `permissions.json` stores the shorter `pumpkin.unified.*` nodes. The catalog page
+lists the short form; use that in `/perm` commands.
+
+## Updating Pumpkin or the API
+
+Do not bump only Cargo.toml. A real migration touches at least:
+
+1. `crates/pumpkin-unified-core/Cargo.toml` dependency version and feature set.
+2. The WIT/API calls used by the adapter, including changed method names and event payloads.
+3. The build target (`wasm32-wasip2` vs `wasm32-wasip3`) and CI workflow.
+4. Host capabilities and `pumpkin.toml` examples.
+5. A live boot test against the actual server release, not only `cargo check`.
+
+Keep the migration in its own commit or PR. It is not a no-op dependency bump.
+
+## What is stable in this project
+
+- Command names, aliases and permission nodes are documented and tested.
+- Data formats are versioned by serde defaults; unknown fields are ignored.
+- Storage stays on local files and uses atomic replaces.
+- New host APIs are adopted behind the existing `puc-core` boundary, not by rewriting gameplay
+  logic into the adapter.
+
+## Not supported
+
+- The `0.2.x` WIT path APIs and the `plugin-v0_2` feature.
+- Native `.so` loading.
+- Network, database or external permission providers.
+- Vault, PlaceholderAPI or Bukkit/Fabric/Spigot plugin interoperability.
+
+See [Migration](/docs/compatibility/migration) for command and permission mapping.

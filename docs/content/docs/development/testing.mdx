@@ -1,0 +1,95 @@
+---
+title: Testing and checks
+description: Unit tests, clippy, release Wasm builds and live server checks.
+---
+
+# Testing and checks
+
+## Local commands
+
+From `pumpkin-unified-core/`:
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
+cargo test --workspace --target x86_64-unknown-linux-gnu
+cargo build --locked --release --target wasm32-wasip2
+```
+
+At the time of writing the suite is 60 `puc-core` tests and 8 adapter tests. The adapter tests cover
+command parsing helpers and normalization; the core tests cover config, storage, permissions,
+economy, text, durations and kit loading.
+
+## What the tests are for
+
+- **Core logic** (permissions, economy, parsing, atomic store behavior) is tested without a server.
+- **Adapter helpers** are tested where a pure function exists.
+- **Live boot** proves the Wasm component loads and the host accepts the registered commands and
+  event handlers. It is not a substitute for a client test.
+
+Do not add tests that only restate a constant, a getter or a constructor. If a test cannot fail when
+the implementation is wrong, it does not belong in the suite.
+
+## Live boot test
+
+Use a scratch server directory so the test does not touch a real world:
+
+```bash
+mkdir -p /tmp/pumpkin-boot/plugins
+cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm \
+  /tmp/pumpkin-boot/plugins/pumpkin_unified_core.wasm
+cd /tmp/pumpkin-boot
+```
+
+Configure `pumpkin.toml` with the plugin section shown in
+[Installation](/docs/getting-started/installation#host-configuration), start the server and check:
+
+```text
+/puc info
+/puc help
+/cmi help
+/perm help
+/perm group weight vip 15
+/perm group info vip
+/warps
+/puc reload
+/puc info
+stop
+```
+
+Expected: no panic, no `ERROR` from the plugin, commands answer, player-only commands from console
+fail with `Only players can use this command.` and the data files exist.
+
+## Real client checklist
+
+A headless bot can cover connection, chat and some movement, but not the rendering of tab headers,
+inventory kits or vanish visibility. Before handover, a human should join with a vanilla/Pumpkin
+client and check:
+
+- `/spawn`, `/sethome`, `/home`, `/delhome` and `/homes`.
+- `/setwarp`, `/warps`, `/warp` and a warp with an explicit permission.
+- `/tpa`, `/tpaccept`, `/tpdeny`, `/tptoggle` and expiry.
+- `/balance`, `/pay`, `/baltop` and `/eco` from console.
+- `/kit starter`, inventory placement and cooldown.
+- `/vanish` visibility and tab list; `/god`, `/fly`, `/heal`, `/feed`, `/speed`.
+- `/msg`, `/reply`, `/broadcast`, chat colour filtering and a muted player.
+- Tab header/footer values and the disabled-tab clearing behavior.
+- `/kick`, `/tempban`, `/unban`, `/mute` and `/warnings`.
+- A restart, then `/puc info` and a home/warp still present.
+
+## CI
+
+The repository has two relevant workflows:
+
+- `Build WASM Plugin`: formatting, clippy, tests and the release `wasm32-wasip2` build.
+- `Deploy documentation`: builds this Fumadocs site and deploys it to GitHub Pages.
+
+Run the build workflow with `workflow_dispatch` on a feature branch when the push trigger does not
+match. Documentation deploys from `main` or a manual run.
+
+## Known gaps
+
+- No real-client automation in this repository.
+- No load or memory benchmark committed; run a bot scenario on the same seed and view distance
+  before claiming a performance change.
+- Host API changes are not covered by a compatibility matrix beyond the pinned `0.2.1` line.

@@ -1,0 +1,139 @@
+---
+title: Migrating from CMI, EssentialsX and LuckPerms
+description: Command, permission and data mapping for server owners moving to Pumpkin Unified Core.
+---
+
+# Migrating from CMI, EssentialsX and LuckPerms
+
+There is no automated CMI or EssentialsX data importer. The commands and permission aliases are
+close enough that most players can keep their muscle memory, and the data files are plain JSON/TOML
+if you want to script a conversion.
+
+## Command mapping
+
+| CMI / EssentialsX | Pumpkin Unified Core | Notes |
+| --- | --- | --- |
+| `/spawn`, `/setspawn` | `/spawn`, `/setspawn` | plugin spawn, not the vanilla world spawn |
+| `/home`, `/sethome`, `/delhome`, `/homes` | same | home names are normalized |
+| `/warp`, `/setwarp`, `/delwarp`, `/warps` | same | explicit warp permissions supported |
+| `/tpa`, `/tpahere`, `/tpaccept`, `/tpdeny`, `/tptoggle` | same | requests expire |
+| `/back` | `/back` | death location first, then previous teleport |
+| `/balance`, `/pay`, `/baltop` | same, plus `/bal`, `/money` | integer-cent storage |
+| `/eco give\|take\|set` | same | OP 3 by default |
+| `/kit`, `/kits`, `/createkit`, `/delkit` | same | no kit signs |
+| `/gamemode`, `/gmc`, `/gms`, `/gma`, `/gmsp` | same | |
+| `/fly`, `/god`, `/heal`, `/feed`, `/speed` | same | |
+| `/vanish` | `/vanish`, `/v` | |
+| `/kick`, `/ban`, `/tempban`, `/unban`, `/mute`, `/unmute`, `/warn`, `/warnings` | same | bans use Pumpkin's ban manager |
+| `/msg`, `/reply`, `/broadcast` | same, plus `/tell`, `/whisper`, `/w`, `/r`, `/bc` | |
+| `/list`, `/whois`, `/seen`, `/ping`, `/playtime`, `/afk`, `/motd`, `/rules` | same | some aliases differ |
+| `/lp ...` | `/perm ...`, `/lp` | groups, users, parents, nodes, weights, prefixes |
+| `/cmi ...` | `/puc ...`, `/cmi` | compatibility root alias |
+
+CMI commands that are **not** implemented: holograms, portals, interactive blocks, kit signs,
+jails, invsee, socialspy and the full CMI scheduler command surface. They are documented as roadmap
+items, not silently accepted.
+
+## Permission mapping
+
+The canonical namespace is `pumpkin.unified.*`. With
+`permissions.essentials_aliases = true`, the plugin also answers common aliases:
+
+| Old node | New canonical node |
+| --- | --- |
+| `essentials.spawn` | `pumpkin.unified.spawn` |
+| `essentials.sethome` | `pumpkin.unified.home.set` |
+| `essentials.home` | `pumpkin.unified.home` |
+| `essentials.warp` | `pumpkin.unified.warp` |
+| `essentials.tpa` | `pumpkin.unified.tpa` |
+| `essentials.back` | `pumpkin.unified.back` |
+| `essentials.fly` | `pumpkin.unified.fly` |
+| `essentials.god` | `pumpkin.unified.god` |
+| `essentials.vanish` | `pumpkin.unified.vanish` |
+| `essentials.ban` | `pumpkin.unified.ban` |
+| `essentials.mute` | `pumpkin.unified.mute` |
+| `essentials.kit` | `pumpkin.unified.kit` |
+| `essentials.balance` | `pumpkin.unified.economy.balance` |
+| `essentials.pay` | `pumpkin.unified.economy.pay` |
+| `essentials.eco` | `pumpkin.unified.economy.admin` |
+| `cmi.command.<command>` | matching `pumpkin.unified.<module>` node |
+
+The complete list is generated on the [permission reference](/docs/reference/permissions) page. Old
+CMI broad nodes such as `cmi.command.*` are not expanded into every canonical node; grant the
+specific new node or a `pumpkin.unified.*` wildcard.
+
+## LuckPerms group import
+
+There is no `/lp bulkimport`. A small conversion can read the exported LuckPerms JSON and write
+`permissions.json`:
+
+```python
+import json
+
+# shape from a LuckPerms export: groups[].name, .weight, .nodes, .parents
+source = json.load(open('luckperms-export.json'))
+out = {'groups': {}, 'users': {}}
+
+for group in source.get('groups', []):
+    name = group['name'].lower()
+    nodes = {}
+    for entry in group.get('nodes', []):
+        key = entry['key']
+        if key.startswith('essentials.') or key.startswith('cmi.command.'):
+            continue  # translate these to canonical nodes in a real migration
+        nodes[key.lower()] = bool(entry.get('value', True))
+    out['groups'][name] = {
+        'name': name,
+        'weight': int(group.get('weight', 0)),
+        'parents': [p.lower() for p in group.get('parents', [])],
+        'permissions': nodes,
+        'prefix': group.get('prefix', ''),
+        'suffix': group.get('suffix', ''),
+    }
+
+json.dump(out, open('permissions.json', 'w'), indent=2)
+```
+
+Stop the server before replacing the file, and keep a copy. The plugin validates and normalizes the
+result on load. Contexts, temporary nodes and tracks have no equivalent and are dropped by a
+conversion like this.
+
+## Homes, warps and kits
+
+- CMI stores homes in its own YAML/database. Export each player's homes to the shape in
+  [Data and storage](/docs/reference/data-storage#playersuuidjson). The plugin keys homes by the
+  player's UUID file and lower-case home name.
+- Warps can be written directly to `warps.json`. A CMI warp's permission becomes the warp's
+  `permission` field; if you leave it null, the normal `pumpkin.unified.warp` check applies.
+- Kits can be written to `kits.toml`. CMI item NBT cannot be converted perfectly; item id, count,
+  name, lore and vanilla enchantments are the supported fields. Custom NBT components are lost.
+- CMI economy balances should be converted to integer cents before writing `balance_cents`.
+
+## Behavioral differences to expect
+
+| Area | Difference |
+| --- | --- |
+| Player movement | Pumpkin makes the client authoritative for movement; teleports use the host's teleport call |
+| Spawn | `/setspawn` does not set the vanilla world spawn |
+| Kits | no kit signs; `/createkit` snapshots the first 36 slots and loses click/hover components |
+| Warps | per-warp permission logic is explicit; a warp's own permission always wins |
+| Chat | local radius, blocked words and colour permission are plugin rules; Pumpkin still owns the chat event |
+| Tab | the plugin manages header/footer only; it does not replace Pumpkin's player-list entries |
+| Bans | Pumpkin owns the ban file; plugin profiles do not duplicate ban state |
+| Permissions | no contexts, tracks, temporary nodes or web editor |
+| Storage | local files only; no SQLite/MySQL/Redis |
+| Holograms/portals | not implemented |
+
+## Migration checklist
+
+1. Stop the old server and back up its data.
+2. Build or download `pumpkin_unified_core.wasm` for `wasm32-wasip2`.
+3. Put it in `plugins/`, allow `fs.read.data` and `fs.write.data`, start Pumpkin once.
+4. Create the `default` and staff groups with `/perm`; import user data with a script if needed.
+5. Convert homes, warps, kits and balances while the server is stopped.
+6. Start the server and run `/puc reload`.
+7. Join with a real client and test `/spawn`, a home, a warp, a kit and `/pay`.
+8. Keep the old server data until the new one has run for a full restart cycle.
+
+The migration is intentionally manual. A converter that guesses at NBT or LuckPerms contexts would
+look complete and silently lose data, which is worse than a documented checklist.

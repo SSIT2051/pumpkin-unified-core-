@@ -1,0 +1,111 @@
+---
+title: Player tools
+description: Game modes, flight, god mode, healing, speed, vanish, kill and nearby players.
+---
+
+# Player tools
+
+## Game mode
+
+```text
+/gamemode <mode> [player]    aliases: /gm
+/gmc [player]
+/gms [player]
+/gma [player]
+/gmsp [player]
+```
+
+Accepted modes are `survival`, `creative`, `adventure` and `spectator`, plus the usual short forms.
+Changing another player's mode requires `pumpkin.unified.gamemode.others` (OP 3), in addition to the
+command's root permission. The plugin only changes the host game mode; it does not move the player.
+
+## Flight
+
+```text
+/fly [player]
+```
+
+`/fly` toggles the target's flight. Enabling sets both allow-flight and flying. Disabling turns
+flying off; allow-flight is also cleared unless the player is in creative or spectator. The plugin
+tracks who it enabled so unloading the plugin does not leave normal players stuck with flight.
+
+Changing another player requires `pumpkin.unified.fly.others`.
+
+## God mode
+
+```text
+/god [player]
+```
+
+Toggles the host invulnerability flag. The plugin tracks enabled players and clears the flag when it
+unloads. It does not prevent void damage, hunger or every plugin-level damage source; it is the
+host's invulnerability setting.
+
+## Heal and feed
+
+```text
+/heal [player]
+/feed [player]
+```
+
+`/heal` sets health to the player's maximum, food to 20 and saturation to 20. `/feed` sets food and
+saturation only. Both require `pumpkin.unified.heal.others` or `pumpkin.unified.feed.others` when
+used on another player.
+
+## Speed
+
+```text
+/speed <0-10> [player]
+```
+
+The value is clamped to 0-10. While flying, it sets fly speed as `value * 0.05`; otherwise it sets
+walk speed as `value * 0.1`. Changing another player requires
+`pumpkin.unified.speed.others`.
+
+## Vanish
+
+```text
+/vanish       alias: /v
+```
+
+Vanish hides the player from other players, removes them from the tab list and suppresses join
+broadcasts. Players with `pumpkin.unified.vanish.see` still see vanished staff.
+
+Unvanishing shows the player again and restores their tab-list entry. The hidden state is kept in
+memory; unloading the plugin restores visibility so a restart cannot leave players permanently
+invisible.
+
+## Kill and nearby
+
+```text
+/kill [player]        alias: /suicide
+/near [radius]
+```
+
+`/kill` sets health to zero. Killing another player requires `pumpkin.unified.kill.others`. `/near`
+lists players in the same world, sorted by distance, within 1-1000 blocks (default 100). Vanished
+players are filtered unless the sender can see them.
+
+## AFK and playtime
+
+- AFK is updated every 10 seconds from player movement and from chat, commands and successful
+  teleports.
+- `afk.timeout_seconds` controls when a stationary player becomes AFK.
+- `afk.kick_after_seconds` can kick someone who stays AFK; `0` disables it.
+- `afk.broadcast` controls the server-wide AFK notice.
+- Playtime accumulates from sessions and is saved on autosave, leave, reload and unload.
+
+## Permissions
+
+| Command | Node | Default |
+| --- | --- | --- |
+| `/gamemode` | `pumpkin.unified.gamemode` | OP 2 |
+| Changing another player's mode | `pumpkin.unified.gamemode.others` | OP 3 |
+| `/fly`, `/god`, `/heal`, `/feed` | `pumpkin.unified.<command>` | OP 2 |
+| Applying to another player | `pumpkin.unified.<command>.others` | OP 2 |
+| `/speed` | `pumpkin.unified.speed` | OP 2 |
+| `/vanish` | `pumpkin.unified.vanish` | OP 2 |
+| `/kill` | `pumpkin.unified.kill` | OP 2 |
+| `/near` | `pumpkin.unified.near` | Allow |
+
+The exact aliases and defaults are in the [permission catalog](/docs/reference/permissions).

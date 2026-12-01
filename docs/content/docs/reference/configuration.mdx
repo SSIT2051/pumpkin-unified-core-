@@ -1,0 +1,252 @@
+---
+title: Configuration reference
+description: The complete default config.toml with field notes and reload behavior.
+---
+
+# Configuration reference
+
+The plugin embeds the default file at compile time. On first run it writes that file into its data
+folder as `config.toml`. Every section and key is optional; a missing key uses the value shown here.
+
+## Complete default file
+
+```toml
+# Pumpkin Unified Core configuration
+#
+# Every section is optional. Missing values use the defaults shown here.
+# Colour codes use & (for example &6) or a section sign.
+
+[general]
+prefix = "&6Pumpkin&eCore&r"
+# Leave empty to keep the vanilla join and leave messages.
+join_message = "&e{player} &7joined the server."
+leave_message = "&e{player} &7left the server."
+back_on_teleport = true
+back_on_death = true
+# Empty uses the server MOTD.
+motd = ""
+rules = [
+    "Be respectful to other players.",
+    "No griefing or stealing.",
+    "No cheating or exploiting bugs.",
+]
+
+[storage]
+autosave_seconds = 300
+max_ip_history = 5
+
+[economy]
+enabled = true
+starting_balance = 100.0
+min_balance = 0.0
+max_balance = 1000000000.0
+currency_symbol = "$"
+currency_format = "{symbol}{amount}"
+decimals = 2
+# Percentage taken from /pay. Set to 0 to disable.
+pay_tax_percent = 0.0
+
+[homes]
+enabled = true
+# Players with pumpkin.unified.homes.<n> can have more homes, up to max_limit.
+default_limit = 3
+max_limit = 20
+teleport_cooldown_seconds = 0
+allow_cross_world = true
+
+[warps]
+enabled = true
+teleport_cooldown_seconds = 0
+# Also require pumpkin.unified.warp.<name> for warps without an explicit permission.
+per_warp_permissions = false
+list_per_page = 10
+
+[tpa]
+enabled = true
+timeout_seconds = 60
+cross_world = true
+allow_tpahere = true
+
+[kits]
+enabled = true
+default_cooldown_seconds = 300
+announce = true
+
+[moderation]
+enabled = true
+default_tempban_seconds = 86400
+warn_expire_days = 30
+broadcast_bans = true
+mute_blocks_commands = false
+keep_inventory_on_death = false
+
+[chat]
+enabled = true
+# Leave empty to keep vanilla chat. Placeholders: {name} {display} {group}
+# {prefix} {suffix} {message} {world} {online} {max}.
+format = "{prefix}{name}{suffix}&7: &f{message}"
+override_vanilla = true
+max_length = 256
+blocked_words = []
+# Local chat radius in blocks. 0 is global.
+local_range = 0.0
+
+[tab]
+enabled = true
+update_seconds = 5
+# Placeholders: {online} {max} {tps} {ping} {player} {playtime} {group}.
+header = "&6Pumpkin &7| &f{online}/{max}"
+footer = "&7TPS &a{tps} &8| &7Ping &a{ping}ms"
+
+[afk]
+enabled = true
+timeout_seconds = 300
+broadcast = true
+kick_after_seconds = 0
+
+[scheduler]
+enabled = true
+announcement_interval_seconds = 300
+announcements = [
+    "&6Tip: &fUse /spawn to return to the server spawn.",
+    "&6Tip: &fUse /sethome to save a home, then /home to return.",
+    "&6Tip: &fUse /kit to see the kits you can claim.",
+]
+# Each task runs a console command on an interval.
+# [[scheduler.tasks]]
+# name = "save"
+# interval_seconds = 900
+# command = "save-all"
+# run_immediately = false
+
+[permissions]
+enabled = true
+# Also answer vanilla command permission checks from group data.
+apply_to_vanilla_commands = false
+# Treat essentials.* nodes as aliases for pumpkin.unified.*.
+essentials_aliases = true
+
+[protection]
+# Cancel block break and place for players without build_permission.
+enabled = false
+build_permission = "pumpkin.unified.build"
+```
+
+## Section notes
+
+### `[general]`
+
+`prefix` is used by plugin messages. `join_message` and `leave_message` accept `{player}` and
+`{online}`; leave either empty to let Pumpkin keep its own message. `back_on_teleport` and
+`back_on_death` control which locations `/back` records. `motd` is used by `/motd`; an empty value
+falls back to the server MOTD. `rules` is a list of lines shown by `/rules`.
+
+### `[storage]`
+
+`autosave_seconds` controls the periodic profile, warp and permission save. `0` disables the timer;
+`/puc reload` and plugin unload still save. `max_ip_history` is the number of recent addresses kept
+per profile (clamped to 1-50).
+
+### `[economy]`
+
+All public amounts are decimal; storage is integer cents. `min_balance` and `max_balance` clamp
+payments and admin updates. `currency_format` understands `{symbol}` and `{amount}`. `decimals` is
+display-only. `pay_tax_percent` is a percentage of the sent amount; `0` disables tax.
+
+### `[homes]`
+
+`default_limit` is used when no limit node applies. `max_limit` is the highest limit a
+`pumpkin.unified.homes.<n>` node can grant. `teleport_cooldown_seconds` is global per player, not per
+home. `allow_cross_world` controls homes in other worlds.
+
+### `[warps]`
+
+`teleport_cooldown_seconds` is global per player. `per_warp_permissions` adds an implicit
+`pumpkin.unified.warp.<name>` check for warps that do not have an explicit `permission`. Explicit
+warp permissions are always enforced. `list_per_page` is clamped to 1-50.
+
+### `[tpa]`
+
+`timeout_seconds` is how long a request remains valid. `cross_world` and `allow_tpahere` gate those
+two features. A sender/target pair is capped at 50 pending requests.
+
+### `[kits]`
+
+`default_cooldown_seconds` is used by newly created kits that do not specify a cooldown.
+`announce` controls the claim message. Kit cooldowns are stored per player and kit.
+
+### `[moderation]`
+
+`default_tempban_seconds` is used when `/tempban` receives a reason instead of a duration.
+`warn_expire_days` prunes old warnings on join; `0` keeps them. `broadcast_bans` controls the short
+server message. `mute_blocks_commands` extends the mute to ordinary commands; keep an appeal path in
+mind before enabling it. `keep_inventory_on_death` sets the host death event flag.
+
+### `[chat]`
+
+`format` is applied when `override_vanilla` is true. `max_length` is measured in Unicode scalar
+values and clamped to 1-512. `blocked_words` is case-insensitive ASCII filtering; use
+`pumpkin.unified.chat.bypass` for staff. `local_range` is blocks; `0` means global.
+
+### `[tab]`
+
+The update task runs every `update_seconds` (1-300). The header and footer support `{online}`,
+`{max}`, `{tps}`, `{ping}`, `{player}`, `{playtime}` and `{group}`. Disabling `enabled` clears the
+header and footer on the next update.
+
+### `[afk]`
+
+`timeout_seconds` is the stationary period before AFK. `kick_after_seconds` is the additional AFK
+period before a kick; `0` disables it. `broadcast` controls the server notice.
+
+### `[scheduler]`
+
+The built-in announcement task runs every `announcement_interval_seconds`. `announcements` is a list
+of messages. Add arbitrary console tasks with `[[scheduler.tasks]]`:
+
+```toml
+[[scheduler.tasks]]
+name = "save"
+interval_seconds = 900
+command = "save-all"
+run_immediately = false
+```
+
+The interval is clamped to 1 second through 7 days. `command` runs as console; a task without a
+name or command is ignored. Tasks are recreated on `/puc reload`.
+
+### `[permissions]`
+
+`enabled` turns the plugin's `/perm` store and permission checks on. `apply_to_vanilla_commands`
+also answers permission checks for non-plugin commands, which is useful only if you want one store
+for the whole server. `essentials_aliases` answers `essentials.*` and `cmi.command.*` aliases in
+addition to canonical nodes.
+
+### `[protection]`
+
+When `enabled`, block break and place events are cancelled for players without
+`build_permission`. Set a custom node here if you want a different bypass. This is a coarse
+protection check, not a full region system.
+
+## Reloading
+
+```text
+/puc reload
+```
+
+reloads the config, permissions, warps, kits and spawn data in one operation. It re-registers dynamic
+warp/kit/home-limit permission nodes, restarts scheduler and tab tasks, and clears stale runtime
+state where needed. If a file fails to parse, the previous in-memory version is kept and the error is
+logged and reported to the sender. Permission-only changes can use `/perm reload`.
+
+## Validation
+
+The loader clamps or rejects invalid values and records a warning:
+
+- home defaults must not exceed `max_limit`; limits are clamped to 1-1000
+- negative economy values become zero; minimum above maximum is rejected
+- cooldowns and intervals are bounded
+- chat and tab strings are length-limited
+- unknown fields are ignored by serde defaults
+
+See [Data and storage](/docs/reference/data-storage) for the non-config files.

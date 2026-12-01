@@ -1,0 +1,71 @@
+---
+title: Pumpkin Unified Core
+description: One Wasm plugin that brings EssentialsX-style administration and LuckPerms-style permissions to Pumpkin.
+---
+
+# Pumpkin Unified Core
+
+**Pumpkin Unified Core (PUC)** is a single sandboxed Wasm plugin for
+[Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), the Minecraft server written in Rust. It replaces
+the usual stack of EssentialsX, a chat/tab formatter, a permissions plugin and several staff tools
+with one component, one data folder and one command surface.
+
+The project is deliberately built as a **thin host adapter plus a pure domain core**. Gameplay and
+permission rules live in `puc-core`, where they can be tested without a running server. The Wasm
+crate only converts Pumpkin events, commands and player APIs into those rules.
+
+## What is included
+
+| Area | Commands | Replaces |
+| --- | --- | --- |
+| Teleportation | `/spawn`, `/home`, `/warp`, `/tpa`, `/back`, `/tp` | EssentialsX spawn, homes, warps, TPA |
+| Economy | `/balance`, `/pay`, `/baltop`, `/eco` | EssentialsX economy |
+| Kits | `/kit`, `/kits`, `/createkit`, `/delkit` | EssentialsX kits |
+| Player tools | `/gamemode`, `/fly`, `/god`, `/heal`, `/feed`, `/speed`, `/vanish` | EssentialsX + SuperVanish |
+| Moderation | `/kick`, `/ban`, `/tempban`, `/mute`, `/warn` | EssentialsX + LiteBans basics |
+| Chat and tab | `/msg`, `/reply`, `/broadcast`, `/list`, `/whois`; chat format; tab header/footer | EssentialsX Chat + TAB |
+| Permissions | `/perm group ...`, `/perm user ...` | LuckPerms-style groups and nodes |
+| Automation | announcements, timed commands, AFK checks, autosave | CommandTimer basics |
+
+Holograms, custom portals, interactive-block elevators/signs and a deep audit log are **not**
+implemented. They need host APIs that are still settling. See [Roadmap](/docs/development/roadmap).
+
+## Compatibility
+
+| Component | Supported |
+| --- | --- |
+| Pumpkin plugin API | `pumpkin-plugin-api 0.2.1` (WIT `0.1.0`) |
+| Build target | `wasm32-wasip2` |
+| Tested Pumpkin release | `0.2.2+26.3-26.60` |
+| Minecraft protocol line | 26.3 / Java protocol 777 |
+| Plugin artifact | `pumpkin_unified_core.wasm` |
+| Host feature flag | none; uses the stable `plugin` WIT ABI |
+| Host capabilities | `fs.read.data`, `fs.write.data` only |
+
+There is **no plugin API 2.0**. The current published crate is `0.2.1`; Pumpkin `master` is on the
+`0.2.2` line, which is still moving. The released host for WIT `0.1.0` links WASI 0.2, so a
+`wasm32-wasip3` build is rejected. Read [Compatibility and API](/docs/compatibility/api) before
+changing the target.
+
+## Design rules
+
+- **Host parity first.** Commands use Pumpkin's player, world, inventory, scheduler and permission
+  APIs rather than reimplementing them.
+- **Synchronous gameplay.** Teleports, inventory changes, permissions and profile mutations happen
+  in command or tick callbacks. No background thread mutates game state.
+- **Boring storage.** `config.toml`, `kits.toml`, `permissions.json`, `warps.json`, `spawn.json` and
+  one JSON file per player. Writes go through a temporary file and rename.
+- **Bounded input.** Names, durations, messages, permission nodes, warp counts, kit counts and
+  profile lists are capped before they are stored or displayed.
+- **One plugin, explicit scope.** A missing feature is documented instead of being half-wired to an
+  unstable API.
+
+## Start here
+
+- [Install the plugin](/docs/getting-started/installation)
+- [Quick start and first commands](/docs/getting-started/quick-start)
+- [Command reference](/docs/reference/commands)
+- [Permission catalog](/docs/reference/permissions)
+- [Configuration reference](/docs/reference/configuration)
+- [Migrating from CMI, EssentialsX or LuckPerms](/docs/compatibility/migration)
+- [Architecture and development](/docs/development/architecture)
