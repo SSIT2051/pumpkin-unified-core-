@@ -18,6 +18,16 @@ description: Build, install and verify Pumpkin Unified Core on a Pumpkin server.
 The plugin does **not** need network, process, environment or arbitrary filesystem permissions. It
 stores its data through Pumpkin's plugin data folder.
 
+## Download a release
+
+Prebuilt components are attached to
+[GitHub Releases](https://github.com/SSIT2051/pumpkin-unified-core-/releases). Download
+`pumpkin_unified_core.wasm` and place it in the server's `plugins/` directory. Verify the file
+against `checksums.sha256` when the release provides one.
+
+Use the release matching the Pumpkin API line in the table above. Releases built for
+`wasm32-wasip2` do not load on hosts that only support the newer `v0.2` WIT path, and vice versa.
+
 ## Build from source
 
 From the repository root:

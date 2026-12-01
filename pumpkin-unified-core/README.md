@@ -60,7 +60,8 @@ Official sources:
 
 ## Install
 
-1. Build the plugin (or download the CI artifact):
+1. Download `pumpkin_unified_core.wasm` from
+   [Releases](https://github.com/SSIT2051/pumpkin-unified-core-/releases), or build it:
 
    ```bash
    rustup target add wasm32-wasip2

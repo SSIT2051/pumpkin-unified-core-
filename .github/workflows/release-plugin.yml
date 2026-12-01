@@ -1,0 +1,84 @@
+name: Release Plugin
+
+on:
+  push:
+    tags:
+      - "plugin-v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag, for example plugin-v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the Wasm plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pumpkin-unified-core
+
+      - name: Check formatting
+        working-directory: pumpkin-unified-core
+        run: cargo fmt --all --check
+
+      - name: Lint
+        working-directory: pumpkin-unified-core
+        run: cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
+
+      - name: Run unit tests
+        working-directory: pumpkin-unified-core
+        run: cargo test --workspace --target x86_64-unknown-linux-gnu
+
+      - name: Build plugin (wasm32-wasip2, Pumpkin plugin ABI)
+        working-directory: pumpkin-unified-core
+        run: cargo build --locked --release --target wasm32-wasip2
+
+      - name: Package release files
+        working-directory: pumpkin-unified-core
+        run: |
+          set -eu
+          mkdir -p dist
+          cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm dist/
+          cp config.default.toml kits.default.toml README.md dist/
+          cp ../LICENSE dist/
+          tar -czf dist/pumpkin-unified-core-wasm.tar.gz \
+            -C dist pumpkin_unified_core.wasm config.default.toml kits.default.toml README.md LICENSE
+          cd dist
+          sha256sum pumpkin_unified_core.wasm pumpkin-unified-core-wasm.tar.gz > checksums.sha256
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          name: "Pumpkin Unified Core ${{ inputs.tag_name || github.ref_name }}"
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            > This release description was drafted by an AI agent (OpenHands).
+
+            Pumpkin Unified Core is a Wasm plugin for PumpkinMC. This release contains the component built for `wasm32-wasip2` against the published `pumpkin-plugin-api 0.2.1` line.
+
+            Install:
+
+            1. Download `pumpkin_unified_core.wasm`.
+            2. Put it in the server's `plugins/` directory.
+            3. Allow `fs.read.data` and `fs.write.data` in the Pumpkin plugin configuration.
+            4. Start the server and run `/puc info`.
+
+            Read the [documentation](https://ssit2051.github.io/pumpkin-unified-core-/) and the [installation guide](https://github.com/SSIT2051/pumpkin-unified-core-/blob/main/docs/content/docs/getting-started/installation.mdx) before upgrading an existing server.
+          files: |
+            pumpkin-unified-core/dist/pumpkin_unified_core.wasm
+            pumpkin-unified-core/dist/pumpkin-unified-core-wasm.tar.gz
+            pumpkin-unified-core/dist/checksums.sha256
