@@ -153,7 +153,9 @@ impl State {
         let kits = load_kits(&store);
         let perms = load_permissions(&store);
         let spawn = match store.read::<puc_core::model::SpawnData>("spawn.json") {
-            Ok(data) => data.and_then(|data| data.location),
+            Ok(data) => data
+                .and_then(|data| data.location)
+                .filter(|location| location.is_valid()),
             Err(error) => {
                 backup_corrupt(&store, "spawn.json");
                 tracing::error!("could not read spawn.json: {error}");
@@ -259,7 +261,8 @@ impl State {
             .store
             .read::<puc_core::model::SpawnData>("spawn.json")
             .map_err(|error| error.to_string())?
-            .and_then(|data| data.location);
+            .and_then(|data| data.location)
+            .filter(|location| location.is_valid());
         *write(&self.spawn) = spawn;
         Ok(())
     }
@@ -296,7 +299,11 @@ impl State {
 
     /// Returns the profile for `uuid`, creating and saving one if needed.
     pub fn ensure_profile(&self, uuid: &str, name: &str) -> PlayerProfile {
-        if let Some(profile) = self.profile(uuid) {
+        if let Some(mut profile) = self.profile(uuid) {
+            if profile.name != name && !name.trim().is_empty() {
+                self.mutate_profile(uuid, |stored| stored.name = name.to_string());
+                profile.name = name.to_string();
+            }
             return profile;
         }
         let starting = puc_core::economy::Money::from_units(self.config().economy.starting_balance)
@@ -326,12 +333,62 @@ impl State {
             let result = mutate(profile);
             (result, profile.clone(), old_name)
         };
-        if !old_name.is_empty() && !old_name.eq_ignore_ascii_case(&snapshot.name) {
-            write(&self.names).remove(&old_name.to_ascii_lowercase());
-        }
-        write(&self.names).insert(snapshot.name.to_ascii_lowercase(), uuid.to_string());
+        self.update_name_index(&old_name, &snapshot, uuid);
         self.save_profile_snapshot(uuid, &snapshot);
         Some(result)
+    }
+
+    /// Mutates two profiles in one lock so a transfer can be applied atomically.
+    ///
+    /// Returns `None` when either profile is missing or both UUIDs are equal.
+    pub fn mutate_two_profiles<R1, R2>(
+        &self,
+        first: &str,
+        first_mut: impl FnOnce(&mut PlayerProfile) -> R1,
+        second: &str,
+        second_mut: impl FnOnce(&mut PlayerProfile) -> R2,
+    ) -> Option<(R1, R2)> {
+        if first == second {
+            return None;
+        }
+        let (first_result, second_result, first_snapshot, second_snapshot, first_old, second_old) = {
+            let mut profiles = write(&self.profiles);
+            if !profiles.contains_key(first) || !profiles.contains_key(second) {
+                return None;
+            }
+            let first_profile = profiles.get_mut(first)?;
+            let first_old = first_profile.name.clone();
+            let first_result = first_mut(first_profile);
+            let first_snapshot = first_profile.clone();
+            let second_profile = profiles.get_mut(second)?;
+            let second_old = second_profile.name.clone();
+            let second_result = second_mut(second_profile);
+            let second_snapshot = second_profile.clone();
+            (
+                first_result,
+                second_result,
+                first_snapshot,
+                second_snapshot,
+                first_old,
+                second_old,
+            )
+        };
+        self.update_name_index(&first_old, &first_snapshot, first);
+        self.update_name_index(&second_old, &second_snapshot, second);
+        self.save_profile_snapshot(first, &first_snapshot);
+        self.save_profile_snapshot(second, &second_snapshot);
+        Some((first_result, second_result))
+    }
+
+    fn update_name_index(&self, old_name: &str, profile: &PlayerProfile, uuid: &str) {
+        let new_name = profile.name.trim().to_ascii_lowercase();
+        if !old_name.is_empty() && !old_name.eq_ignore_ascii_case(&profile.name) {
+            write(&self.names).remove(&old_name.to_ascii_lowercase());
+        }
+        if new_name.is_empty() {
+            return;
+        }
+        write(&self.names).insert(new_name, uuid.to_string());
     }
 
     fn save_profile_snapshot(&self, uuid: &str, profile: &PlayerProfile) {
@@ -372,7 +429,15 @@ impl State {
         }
     }
 
-    /// Keeps the host context so content permissions can be added at runtime.
+    /// Runs `f` with the host context while it is bound.
+    pub fn with_context<R>(&self, f: impl FnOnce(&Context) -> R) -> Option<R> {
+        let context = self
+            .context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        context.as_ref().map(f)
+    }
+
     pub fn bind_context(&self, context: Context) {
         *self
             .context
@@ -422,6 +487,13 @@ impl State {
         if node.is_empty() {
             return;
         }
+        let context = self
+            .context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(context) = context.as_ref() else {
+            return;
+        };
         {
             let mut registered = self
                 .content_permissions
@@ -431,15 +503,8 @@ impl State {
                 return;
             }
         }
-        let context = self
-            .context
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(context) = context.as_ref() else {
-            return;
-        };
         let permission = Permission {
-            node: node.to_string(),
+            node: format!("{}{node}", crate::permissions::COMMAND_PERMISSION_PREFIX),
             description: description.to_string(),
             default: PermissionDefault::Deny,
             children: Vec::new(),
@@ -451,6 +516,13 @@ impl State {
 
     /// Registers permissions for warps and kits added since startup.
     pub fn register_content_permissions(&self) {
+        let build_permission = self.config().protection.build_permission;
+        if build_permission != "pumpkin.unified.build" {
+            self.register_content_permission(
+                &build_permission,
+                "Build while protection is enabled",
+            );
+        }
         for limit in 1..=self.config().homes.max_limit {
             self.register_content_permission(
                 &format!("pumpkin.unified.homes.{limit}"),
@@ -531,7 +603,7 @@ impl State {
             .cooldowns
             .get(uuid)
             .and_then(|actions| actions.get(action))
-            .map_or(0, |expires| (expires - now).max(0))
+            .map_or(0, |expires| expires.saturating_sub(now).max(0))
     }
 
     /// Starts a cooldown for an action.
@@ -655,7 +727,7 @@ fn load_profiles(store: &JsonStore) -> BTreeMap<String, PlayerProfile> {
             return profiles;
         }
     };
-    for file in files {
+    for file in files.into_iter().take(100_000) {
         match store.read::<PlayerProfile>(&format!("players/{file}.json")) {
             Ok(Some(mut profile)) => {
                 // The file name is authoritative so a copied profile cannot
@@ -666,8 +738,14 @@ fn load_profiles(store: &JsonStore) -> BTreeMap<String, PlayerProfile> {
                 }
                 profile.name = profile.name.trim().to_string();
                 truncate_chars(&mut profile.name, 64);
+                profile.last_location =
+                    profile.last_location.filter(|location| location.is_valid());
+                profile.death_location = profile
+                    .death_location
+                    .filter(|location| location.is_valid());
                 profile.homes = normalize_keys(profile.homes)
                     .into_iter()
+                    .filter(|(_, home)| home.location.is_valid())
                     .take(1000)
                     .collect();
                 profile.kit_cooldowns = normalize_keys(profile.kit_cooldowns)
@@ -688,20 +766,6 @@ fn load_profiles(store: &JsonStore) -> BTreeMap<String, PlayerProfile> {
                 }
                 for record in &mut profile.ip_history {
                     truncate_chars(&mut record.ip, 64);
-                }
-                if profile
-                    .last_location
-                    .as_ref()
-                    .is_some_and(|location| !location.is_valid())
-                {
-                    profile.last_location = None;
-                }
-                if profile
-                    .death_location
-                    .as_ref()
-                    .is_some_and(|location| !location.is_valid())
-                {
-                    profile.death_location = None;
                 }
                 profiles.insert(profile.uuid.clone(), profile);
             }
@@ -758,14 +822,16 @@ fn load_kits(store: &JsonStore) -> KitsFile {
 
 fn normalize_warps(warps: BTreeMap<String, Warp>) -> BTreeMap<String, Warp> {
     let mut normalized = BTreeMap::new();
-    for (key, mut warp) in warps {
+    for (key, mut warp) in warps.into_iter().take(1_000) {
         let Some(name) = normalize_key(&key) else {
             tracing::warn!("warps.json: skipping warp with invalid name '{key}'");
             continue;
         };
-        if warp.name.trim().is_empty() {
-            warp.name.clone_from(&name);
+        if !warp.location.is_valid() {
+            tracing::warn!("warps.json: skipping warp '{name}' with an invalid location");
+            continue;
         }
+        warp.name.clone_from(&name);
         warp.permission = normalize_permission_node(warp.permission);
         truncate_chars(&mut warp.description, 128);
         truncate_chars(&mut warp.created_by, 64);
@@ -777,16 +843,16 @@ fn normalize_warps(warps: BTreeMap<String, Warp>) -> BTreeMap<String, Warp> {
 }
 
 fn normalize_kits(kits: KitsFile) -> KitsFile {
+    const MAX_KIT_COOLDOWN_SECONDS: u64 = 7 * 24 * 60 * 60;
     let mut normalized = BTreeMap::new();
-    for (key, mut kit) in kits.kits {
+    for (key, mut kit) in kits.kits.into_iter().take(200) {
         let Some(name) = normalize_key(&key) else {
             tracing::warn!("kits.toml: skipping kit with invalid name '{key}'");
             continue;
         };
-        if kit.name.trim().is_empty() {
-            kit.name.clone_from(&name);
-        }
+        kit.name.clone_from(&name);
         kit.permission = normalize_permission_node(kit.permission);
+        kit.cooldown_seconds = kit.cooldown_seconds.min(MAX_KIT_COOLDOWN_SECONDS);
         truncate_chars(&mut kit.description, 256);
         kit.items.retain(|item| {
             let item_id = item.item.trim();
@@ -818,7 +884,13 @@ fn normalize_kits(kits: KitsFile) -> KitsFile {
         kit.commands = kit
             .commands
             .iter()
-            .map(|command| command.trim().trim_start_matches('/').to_string())
+            .map(|command| {
+                command
+                    .replace(['\n', '\r'], " ")
+                    .trim()
+                    .trim_start_matches('/')
+                    .to_string()
+            })
             .filter(|command| !command.is_empty())
             .take(100)
             .map(|mut command| {
@@ -835,7 +907,9 @@ fn normalize_kits(kits: KitsFile) -> KitsFile {
 
 fn normalize_permission_node(node: Option<String>) -> Option<String> {
     node.map(|node| node.trim().to_ascii_lowercase())
-        .filter(|node| !node.is_empty() && node.len() <= 128)
+        .filter(|node| {
+            !node.is_empty() && node.len() <= 128 && !node.chars().any(char::is_whitespace)
+        })
 }
 
 fn normalize_keys<T>(values: BTreeMap<String, T>) -> BTreeMap<String, T> {
@@ -852,23 +926,45 @@ fn truncate_chars(value: &mut String, limit: usize) {
 }
 
 fn normalize_permissions(data: PermissionData) -> PermissionData {
+    const MAX_GROUPS: usize = 1_000;
+    const MAX_USERS: usize = 100_000;
+    const MAX_PARENTS: usize = 100;
+    const MAX_PERMISSIONS: usize = 1_000;
+
+    fn permissions(
+        map: std::collections::BTreeMap<String, bool>,
+    ) -> std::collections::BTreeMap<String, bool> {
+        map.into_iter()
+            .filter(|(node, _)| {
+                let node = node.trim();
+                !node.is_empty() && node.len() <= 128 && !node.chars().any(char::is_whitespace)
+            })
+            .take(MAX_PERMISSIONS)
+            .map(|(node, value)| (node.trim().to_ascii_lowercase(), value))
+            .collect()
+    }
+
     let mut normalized = PermissionData::default();
-    for (key, mut group) in data.groups {
-        let key = key.to_ascii_lowercase();
+    for (key, mut group) in data.groups.into_iter().take(MAX_GROUPS) {
+        let Some(key) = normalize_key(&key) else {
+            tracing::warn!("permissions.json: skipping group with invalid name '{key}'");
+            continue;
+        };
         group.name.clone_from(&key);
         group.parents = group
             .parents
             .into_iter()
-            .map(|parent| parent.to_ascii_lowercase())
+            .filter_map(|parent| normalize_key(&parent))
+            .take(MAX_PARENTS)
             .collect();
         group.parents.sort();
         group.parents.dedup();
-        group.permissions = group
-            .permissions
-            .into_iter()
-            .filter(|(node, _)| !node.trim().is_empty() && node.len() <= 128)
-            .map(|(node, value)| (node.to_ascii_lowercase(), value))
-            .collect();
+        group.permissions = permissions(group.permissions);
+        truncate_chars(&mut group.prefix, 64);
+        truncate_chars(&mut group.suffix, 64);
+        if normalized.groups.contains_key(&key) {
+            tracing::warn!("permissions.json: duplicate group '{key}' after normalization");
+        }
         normalized.groups.insert(key, group);
     }
     normalized
@@ -879,21 +975,29 @@ fn normalize_permissions(data: PermissionData) -> PermissionData {
             ..Default::default()
         });
 
-    for (uuid, mut user) in data.users {
-        let uuid = uuid.to_ascii_lowercase();
+    for (uuid, mut user) in data.users.into_iter().take(MAX_USERS) {
+        let uuid = uuid.trim().to_ascii_lowercase();
+        if uuid.is_empty() {
+            continue;
+        }
         user.groups = user
             .groups
             .into_iter()
-            .map(|group| group.to_ascii_lowercase())
+            .filter_map(|group| normalize_key(&group))
+            .take(MAX_PARENTS)
             .collect();
         user.groups.sort();
         user.groups.dedup();
-        user.permissions = user
-            .permissions
-            .into_iter()
-            .filter(|(node, _)| !node.trim().is_empty() && node.len() <= 128)
-            .map(|(node, value)| (node.to_ascii_lowercase(), value))
-            .collect();
+        user.permissions = permissions(user.permissions);
+        if let Some(prefix) = &mut user.prefix {
+            truncate_chars(prefix, 64);
+        }
+        if let Some(suffix) = &mut user.suffix {
+            truncate_chars(suffix, 64);
+        }
+        if normalized.users.contains_key(&uuid) {
+            tracing::warn!("permissions.json: duplicate user '{uuid}' after normalization");
+        }
         normalized.users.insert(uuid, user);
     }
     normalized
@@ -953,7 +1057,7 @@ mod tests {
 
     #[test]
     fn default_kits_load_with_starter() {
-        let kits: KitsFile = toml::from_str(DEFAULT_KITS).unwrap();
+        let kits: KitsFile = toml::from_str(DEFAULT_KITS).unwrap_or_default();
         let kits = normalize_kits(kits);
         assert!(kits.kits.contains_key("starter"));
         assert!(!kits.kits["starter"].items.is_empty());

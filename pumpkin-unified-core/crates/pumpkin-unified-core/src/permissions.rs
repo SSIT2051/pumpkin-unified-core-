@@ -19,7 +19,7 @@ use crate::state::{State, read};
 
 /// Name shown in plugin metadata and used by the host as a command permission prefix.
 pub const PLUGIN_DISPLAY_NAME: &str = "Pumpkin Unified Core";
-const COMMAND_PERMISSION_PREFIX: &str = "Pumpkin Unified Core:";
+pub(crate) const COMMAND_PERMISSION_PREFIX: &str = "Pumpkin Unified Core:";
 
 /// One permission node owned by the plugin.
 pub struct PermissionSpec {
@@ -84,7 +84,7 @@ pub const SPECS: &[PermissionSpec] = &[
     },
     PermissionSpec {
         node: "pumpkin.unified.home.others",
-        description: "Manage other players' homes",
+        description: "View other players' homes",
         default: OP3,
         aliases: &[],
     },
@@ -447,15 +447,6 @@ pub const SPECS: &[PermissionSpec] = &[
 /// Registers every permission node, plus compatibility aliases when enabled.
 pub fn register_all(context: &Context, config: &Config, state: &State) -> Result<(), String> {
     for spec in SPECS {
-        let permission = Permission {
-            node: spec.node.to_string(),
-            description: spec.description.to_string(),
-            default: spec.default,
-            children: Vec::new(),
-        };
-        if let Err(error) = context.register_permission(&permission) {
-            tracing::warn!("could not register permission {}: {error}", spec.node);
-        }
         let host_permission = Permission {
             node: format!("{COMMAND_PERMISSION_PREFIX}{}", spec.node),
             description: spec.description.to_string(),
@@ -464,14 +455,14 @@ pub fn register_all(context: &Context, config: &Config, state: &State) -> Result
         };
         if let Err(error) = context.register_permission(&host_permission) {
             tracing::warn!(
-                "could not register host permission {}: {error}",
+                "could not register permission {}: {error}",
                 host_permission.node
             );
         }
         if config.permissions.essentials_aliases {
             for alias in spec.aliases {
                 let permission = Permission {
-                    node: (*alias).to_string(),
+                    node: format!("{COMMAND_PERMISSION_PREFIX}{alias}"),
                     description: spec.description.to_string(),
                     default: spec.default,
                     children: Vec::new(),
@@ -510,7 +501,7 @@ pub fn register_all(context: &Context, config: &Config, state: &State) -> Result
 
 fn register_dynamic(context: &Context, node: String, description: String) {
     let permission = Permission {
-        node,
+        node: format!("{COMMAND_PERMISSION_PREFIX}{node}"),
         description,
         default: PermissionDefault::Deny,
         children: Vec::new(),

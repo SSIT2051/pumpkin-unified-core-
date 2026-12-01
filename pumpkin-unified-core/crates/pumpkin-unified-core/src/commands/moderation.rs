@@ -187,12 +187,26 @@ fn ban(
     args: &ConsumedArgs,
     duration: Option<u64>,
 ) -> Result<i32, CommandError> {
+    ban_with_reason(state, sender, server, args, duration, None)
+}
+
+fn ban_with_reason(
+    state: &State,
+    sender: &CommandSender,
+    server: &Server,
+    args: &ConsumedArgs,
+    duration: Option<u64>,
+    reason_override: Option<&str>,
+) -> Result<i32, CommandError> {
     require_enabled(state)?;
     let name =
         arg_string(args, "player").ok_or_else(|| fail(state, "Usage: /ban <player> [reason]"))?;
     let profile = resolve_profile(state, &name)
         .ok_or_else(|| fail(state, &format!("Unknown player '{name}'.")))?;
-    let reason = arg_string(args, "reason").map(|reason| puc_core::args::truncate(&reason, 256));
+    let reason = reason_override
+        .map(str::to_string)
+        .or_else(|| arg_string(args, "reason"))
+        .map(|reason| puc_core::args::truncate(&reason, 256));
     ban_player(server, &profile, reason.as_deref(), duration)
         .map_err(|error| fail(state, &error))?;
     if let Some(target) = find_player(server, &profile.name) {
@@ -211,14 +225,38 @@ fn temporary_ban(
     server: &Server,
     args: &ConsumedArgs,
 ) -> Result<i32, CommandError> {
+    let mut reason_override = None;
     let duration = match arg_string(args, "duration") {
-        Some(text) => parse_duration(&text).map_err(|error| fail(state, &error.to_string()))?,
+        Some(text) => match parse_duration(&text) {
+            Ok(0) => return Err(fail(state, "The duration must be at least one second.")),
+            Ok(seconds) => seconds,
+            Err(_) if text.chars().next().is_some_and(|ch| ch.is_ascii_digit()) => {
+                return Err(fail(
+                    state,
+                    "That duration is not valid. Use forms like 30m, 2h or 7d.",
+                ));
+            }
+            Err(_) => {
+                reason_override = Some(match arg_string(args, "reason") {
+                    Some(reason) => format!("{text} {reason}"),
+                    None => text,
+                });
+                state.config().moderation.default_tempban_seconds
+            }
+        },
         None => state.config().moderation.default_tempban_seconds,
     };
     if duration == 0 {
         return Err(fail(state, "The duration must be at least one second."));
     }
-    ban(state, sender, server, args, Some(duration))
+    ban_with_reason(
+        state,
+        sender,
+        server,
+        args,
+        Some(duration),
+        reason_override.as_deref(),
+    )
 }
 
 fn unban_command(

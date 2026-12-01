@@ -1,5 +1,5 @@
 [build]
-target = "wasm32-wasip3"
+target = "wasm32-wasip2"
 
 # The parent Pumpkin checkout configures `clang` for host builds. Plugin
 # development should work on a plain toolchain too, so override it here.

@@ -2,7 +2,7 @@
 
 One Wasm plugin for [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) that replaces the
 EssentialsX/LuckPerms stack most Java servers install separately. It targets Pumpkin's
-stable Wasm plugin ABI and is built as a `wasm32-wasip3` component, not a native `.so`.
+stable Wasm plugin ABI and is built as a `wasm32-wasip2` component, not a native `.so`.
 
 The plugin currently covers the server-basics, chat/tab, staff-tools and light
 player-tracking parts of the CMI feature set. Holograms, custom portals and interactive
@@ -12,31 +12,63 @@ blocks are deliberately out of scope for this first module; see [Roadmap](#roadm
 
 | Component | Supported |
 | :--- | :--- |
-| Pumpkin plugin API | `0.2.1` (WIT `0.1`, the stable `plugin` ABI) |
-| Build target | `wasm32-wasip3`, as required by the current official Pumpkin plugin docs |
-| Pumpkin Minecraft version | 26.3 (`CURRENT_MC_VERSION`) |
-| Plugin artifact | `pumpkin_unified_core.wasm` (`wasm32-wasip3`) |
-| Host feature flag | none; this is the default ABI |
+| Pumpkin plugin API | `0.2.1+26.3-26.51` (published crate line, WIT `0.1`) |
+| Build target | `wasm32-wasip2`, required by the released WIT `0.1` host runtime |
+| Pumpkin Minecraft version | 26.3 (`CURRENT_MC_VERSION`); the crate is built for the 26.3 protocol line |
+| Plugin artifact | `pumpkin_unified_core.wasm` (`wasm32-wasip2`) |
+| Host feature flag | none required; uses the stable `plugin` WIT ABI |
 
-Pumpkin's `plugin-v0_2` feature and the `0.2.2` API line are newer and still moving.
-This plugin does not enable them, so it keeps loading on current `master` and on servers
-that have not opted into the v0.2 ABI. The official docs build plugins for
-`wasm32-wasip3`; this crate uses that target. The v0.2 WIT is opt-in on the host and is
-not required by this plugin.
+## Official plugin ABI notes
+
+Checked against the official documentation and repositories on 2026-11-30:
+
+- The published API line is `pumpkin-plugin-api 0.2.1+26.3-26.51`. The current Pumpkin
+  `master` workspace is `0.2.2+26.3-26.63`. There is no `2.0` plugin API yet, and the
+  official docs still describe the API as early and subject to change.
+- The official Rust guide is
+  [Creating a new project](https://docs.pumpkinmc.org/plugin-dev/rust/creating-project):
+  `crate-type = ["cdylib"]`, the `pumpkin-plugin-api` dependency and a `plugin` metadata
+  declaration. The guide currently shows `wasm32-wasip3` because it follows the `0.2.x`
+  API line.
+- The published `0.2.1` crate uses WIT `plugin@0.1.0`, and the released Pumpkin runtime
+  for that WIT links WASI 0.2 only. This project therefore targets `wasm32-wasip2`.
+  A `wasm32-wasip3` build is rejected by the released host with
+  "Plugin API 0.1 supports WASI 0.2 only"; this was reproduced against the official
+  `0.2.2+26.3-26.60` Linux release, while the `wasm32-wasip2` build loaded.
+- The plugin is a WASI component; Pumpkin also has a native loader, but this project uses
+  the sandboxed Wasm loader. The host's `plugin-v0_2` feature and the `0.2.2` path API
+  are newer and still moving, so this plugin pins the published `0.2.1` crate and does
+  not enable that feature. Moving to the `0.2.x` WIT and `wasm32-wasip3` should be a
+  separate, tested migration.
+- Host permissions must use the plugin's namespace, so the plugin registers
+  `Pumpkin Unified Core:pumpkin.unified.*` (and namespaced `essentials.*` aliases when
+  enabled). Command permissions are prefixed by the host the same way. Group and user
+  data keeps the shorter `pumpkin.unified.*` / `essentials.*` nodes because the plugin
+  strips the host prefix before resolving them.
+- File access uses the capability names `fs.read.data` and `fs.write.data`; the plugin
+  requests only those two permissions and no network, process or environment access.
+  Host plugin settings live under `[plugins]` in `pumpkin.toml`.
+
+Official sources:
+- <https://docs.pumpkinmc.org/plugin-dev/introduction>
+- <https://docs.pumpkinmc.org/plugin-dev/rust/creating-project>
+- <https://docs.pumpkinmc.org/config/plugins>
+- <https://github.com/Pumpkin-MC/Pumpkin>
+- <https://github.com/Pumpkin-MC/Pumpkin-Docs>
 
 ## Install
 
 1. Build the plugin (or download the CI artifact):
 
    ```bash
-   rustup target add wasm32-wasip3
-   cargo build --locked --release --target wasm32-wasip3
+   rustup target add wasm32-wasip2
+   cargo build --locked --release --target wasm32-wasip2
    ```
 
 2. Copy the component into the server's plugin folder:
 
    ```bash
-   cp target/wasm32-wasip3/release/pumpkin_unified_core.wasm /path/to/server/plugins/
+   cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm /path/to/server/plugins/
    ```
 
 3. Start Pumpkin. The log should contain a line like:
@@ -62,7 +94,9 @@ environment or process permissions.
 
 Homes are stored per player and warps are global locations, both with configurable
 limits, cross-world rules and cooldowns. `/back` prefers the last death location and falls back
-to the previous teleport.
+to the previous teleport. A warp's explicit `permission` in `warps.json` is always enforced;
+`[warps] per_warp_permissions = true` also requires `pumpkin.unified.warp.<name>` for warps
+that do not set one.
 
 ### Economy
 
@@ -109,12 +143,13 @@ The tab list can show online counts, TPS, ping, playtime and the player's primar
 per-player nodes. The data model follows LuckPerms closely enough for familiar commands:
 
 ```text
-/perm group default create
-/perm group default permission set pumpkin.unified.home true
-/perm group default meta prefix set &7[Default] 
-/perm group admin parent add default
-/perm user Steve parent add admin
-/perm user Steve permission set pumpkin.unified.fly true
+/perm group create vip 10
+/perm group perm set vip pumpkin.unified.home true
+/perm group prefix vip &7[VIP]
+/perm group create admin 100
+/perm group parent add admin vip
+/perm user Steve group add admin
+/perm user Steve perm set pumpkin.unified.fly true
 ```
 
 Both the compact `/perm group perm set <group> <node> <value>` form and the
@@ -152,9 +187,10 @@ parentheses. Full aliases are listed in `permissions.rs`; the common ones are:
 `/puc` also answers to `/pumpkinunified`, `/unified` and `/cmi` for muscle memory.
 
 The official Pumpkin plugin docs are at <https://docs.pumpkinmc.org/plugin-dev/introduction>.
-They currently target `wasm32-wasip3` and describe the `0.2.x` API line; this project
-pins the published `0.2.1` crate and the stable `plugin@0.1.0` WIT so it also runs on
-hosts that have not enabled the experimental `plugin-v0_2` feature.
+They describe the `0.2.x` API line and show `wasm32-wasip3`. This project pins the
+published `0.2.1` crate and the stable `plugin@0.1.0` WIT, whose host runtime is WASI
+0.2, so it builds for `wasm32-wasip2` and also runs on hosts that have not enabled the
+experimental `plugin-v0_2` feature.
 
 ## Configuration
 
@@ -174,15 +210,15 @@ The first run writes a commented `config.toml`. The important sections are:
 - `[permissions]`: group-data overrides and EssentialsX/CMI alias registration.
 
 On the host side, set `[plugins] max_memory_mb` and `hot_reload = false` for production
-servers. Hot reload is supported by the plugin's join/leave and unload cleanup, but a
-restart is still the safest way to apply changes to scheduled tasks.
+servers. Hot reload is supported by the plugin's join/leave and unload cleanup. Use
+`/puc reload` after editing plugin data; it also re-registers scheduled tasks.
 
-`/puc reload` reloads config, permissions, warps, kits and spawn. Player profiles are
-saved atomically after every mutation and again on autosave/unload. The scheduled
-announcement and command lists are read when the plugin loads, so restart the server
-after adding tasks or changing their intervals. `/puc reload` does apply the
-`[scheduler] enabled` flag and updated announcement text. Tab, AFK and autosave
-intervals also need a restart to change.
+`/puc reload` reloads config, permissions, warps, kits and spawn, then cancels and
+re-registers the tab, AFK, announcement, timed-command and autosave tasks from the new
+configuration. New commands and changed intervals take effect without a restart.
+Changing `permissions.essentials_aliases` still needs a restart because host
+registrations cannot be removed at runtime. Player profiles are saved atomically after
+every mutation and again on autosave/unload.
 
 ## Data files
 
@@ -198,9 +234,10 @@ spawn.json
 players/<uuid>.json
 ```
 
-`players/<uuid>.json` holds balance, homes, kit cooldowns, warnings, ban/mute state, IP
-history, first/last join and playtime. Missing fields fall back to defaults, so newer
-builds can add fields without breaking old profiles.
+`players/<uuid>.json` holds balance, homes, kit cooldowns, warnings, mute state, IP
+history, first/last join and playtime. Bans use Pumpkin's ban manager, not the plugin data
+folder. Missing fields fall back to defaults, so newer builds can add fields without
+breaking old profiles.
 
 The exact folder is the one printed by the plugin at startup and by `/puc info`. Current
 Pumpkin host builds expose it as the plugin's WASI `data` preopen.
@@ -234,10 +271,14 @@ separately instead of being half-implemented here:
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --target wasm32-wasip3 -- -D warnings
+cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
 cargo test --workspace --target x86_64-unknown-linux-gnu
-cargo build --locked --release --target wasm32-wasip3
+cargo build --locked --release --target wasm32-wasip2
 ```
+
+CI runs the same checks in `.github/workflows/build-wasm.yml` and uploads the Wasm
+artifact. The repository does not automate deployment; copy the artifact to the server's
+`plugins/` folder yourself.
 
 `crates/puc-core` is pure logic with no Pumpkin dependency, so its tests run on the host.
 `crates/pumpkin-unified-core` is the thin Wasm layer: command registration, event

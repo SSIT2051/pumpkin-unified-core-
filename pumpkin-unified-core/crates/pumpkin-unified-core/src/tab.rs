@@ -3,7 +3,7 @@
 use pumpkin_plugin_api::{Server, player::Player};
 
 use crate::{
-    state::{State, read},
+    state::State,
     text::{parse, replace},
 };
 
@@ -11,6 +11,7 @@ use crate::{
 pub fn update_player(state: &State, server: &Server, player: &Player) {
     let config = state.config();
     if !config.tab.enabled {
+        player.set_tab_list_header_footer(parse(""), parse(""));
         return;
     }
     let online = server.get_player_count().to_string();
@@ -34,7 +35,7 @@ pub fn update_player(state: &State, server: &Server, player: &Player) {
         );
     }
     let playtime = puc_core::time::format_duration(playtime);
-    let group = read(&state.perms).primary_group(&uuid).unwrap_or_default();
+    let group = state.primary_group(&uuid);
     let pairs = [
         ("online", online.as_str()),
         ("max", max.as_str()),
@@ -51,9 +52,6 @@ pub fn update_player(state: &State, server: &Server, player: &Player) {
 
 /// Updates every online player's tab list.
 pub fn update_all(state: &State, server: &Server) {
-    if !state.config().tab.enabled {
-        return;
-    }
     for player in server.get_all_players() {
         update_player(state, server, &player);
     }

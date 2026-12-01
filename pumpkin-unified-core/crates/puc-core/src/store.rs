@@ -77,6 +77,13 @@ impl From<toml::ser::Error> for StoreError {
     }
 }
 
+fn too_large(relative: &str) -> StoreError {
+    StoreError::Io(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{relative} is larger than the {MAX_STORE_BYTES} byte limit"),
+    ))
+}
+
 /// A JSON store rooted at a directory.
 #[derive(Debug, Clone)]
 pub struct JsonStore {
@@ -111,12 +118,12 @@ impl JsonStore {
             Err(error) => return Err(StoreError::Io(error)),
         };
         if length > MAX_STORE_BYTES {
-            return Err(StoreError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{relative} is larger than the {MAX_STORE_BYTES} byte limit"),
-            )));
+            return Err(too_large(relative));
         }
         let bytes = fs::read(&path)?;
+        if bytes.len() as u64 > MAX_STORE_BYTES {
+            return Err(too_large(relative));
+        }
         Ok(Some(serde_json::from_slice(&bytes)?))
     }
 
@@ -138,13 +145,14 @@ impl JsonStore {
     pub fn read_text(&self, relative: &str) -> Result<Option<String>, StoreError> {
         let path = self.resolve(relative)?;
         match fs::metadata(&path) {
-            Ok(metadata) if metadata.len() > MAX_STORE_BYTES => {
-                Err(StoreError::Io(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{relative} is larger than the {MAX_STORE_BYTES} byte limit"),
-                )))
+            Ok(metadata) if metadata.len() > MAX_STORE_BYTES => Err(too_large(relative)),
+            Ok(_) => {
+                let text = fs::read_to_string(path).map_err(StoreError::Io)?;
+                if text.len() as u64 > MAX_STORE_BYTES {
+                    return Err(too_large(relative));
+                }
+                Ok(Some(text))
             }
-            Ok(_) => fs::read_to_string(path).map(Some).map_err(StoreError::Io),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(StoreError::Io(error)),
         }
@@ -169,7 +177,7 @@ impl JsonStore {
     }
 
     fn write_bytes(&self, relative: &str, bytes: &[u8]) -> Result<(), StoreError> {
-        if bytes.len() > MAX_STORE_BYTES as usize {
+        if bytes.len() as u64 > MAX_STORE_BYTES {
             return Err(StoreError::Io(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{relative} would exceed the {MAX_STORE_BYTES} byte limit"),
@@ -186,19 +194,27 @@ impl JsonStore {
         let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let temporary = path.with_file_name(format!(".{file_name}.{sequence}.tmp"));
 
-        {
+        let written = (|| -> io::Result<()> {
             let mut file = fs::File::create(&temporary)?;
             file.write_all(bytes)?;
-            file.sync_all()?;
+            file.sync_all()
+        })();
+        if let Err(error) = written {
+            let _ = fs::remove_file(&temporary);
+            return Err(StoreError::Io(error));
         }
 
-        if fs::rename(&temporary, &path).is_err() {
-            // Windows refuses to replace an existing file with rename.
-            let _ = fs::remove_file(&path);
-            if let Err(error) = fs::rename(&temporary, &path) {
-                let _ = fs::remove_file(&temporary);
-                return Err(StoreError::Io(error));
+        if let Err(error) = fs::rename(&temporary, &path) {
+            #[cfg(windows)]
+            {
+                // Windows refuses to replace an existing file with rename.
+                let _ = fs::remove_file(&path);
+                if fs::rename(&temporary, &path).is_ok() {
+                    return Ok(());
+                }
             }
+            let _ = fs::remove_file(&temporary);
+            return Err(StoreError::Io(error));
         }
         Ok(())
     }
@@ -228,7 +244,7 @@ impl JsonStore {
             Err(error) => return Err(StoreError::Io(error)),
         };
         let mut names = Vec::new();
-        for entry in entries {
+        for entry in entries.take(100_000) {
             let entry = entry?;
             let path = entry.path();
             if path.extension().and_then(|ext| ext.to_str()) == Some("json")

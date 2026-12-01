@@ -112,7 +112,11 @@ fn info(
     Ok(0)
 }
 
-fn reload(state: &State, sender: &CommandSender, server: &Server) -> Result<i32, CommandError> {
+fn reload(
+    state: &Arc<State>,
+    sender: &CommandSender,
+    server: &Server,
+) -> Result<i32, CommandError> {
     require_permission(state, sender, server, "pumpkin.unified.admin")?;
     let mut problems = Vec::new();
     if let Err(error) = state.reload_config() {
@@ -131,6 +135,8 @@ fn reload(state: &State, sender: &CommandSender, server: &Server) -> Result<i32,
         problems.push(format!("spawn: {error}"));
     }
     state.register_content_permissions();
+    crate::tab::update_all(state, server);
+    crate::tasks::reload(state);
     if problems.is_empty() {
         text::send(sender, state, "&aConfiguration and data reloaded.");
         tracing::info!("configuration reloaded");

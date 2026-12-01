@@ -41,6 +41,14 @@ where
     state.track_task(id);
 }
 
+/// Cancels and re-registers every task from the current configuration.
+pub fn reload(state: &Arc<State>) {
+    state.with_context(|context| {
+        cancel_all(state);
+        register(context, state);
+    });
+}
+
 /// Registers every repeating task.
 pub fn register(context: &Context, state: &Arc<State>) {
     let config = state.config();

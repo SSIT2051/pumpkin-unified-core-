@@ -25,6 +25,8 @@ use crate::{
 
 /// Upper bound for pending requests so one player cannot grow the queue without limit.
 const MAX_PENDING_TPA_REQUESTS: usize = 50;
+/// Matches the loader cap so the in-memory warp table cannot grow past it.
+const MAX_WARPS: usize = 1_000;
 
 /// Registers teleport commands.
 pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
@@ -518,6 +520,12 @@ fn spawn(state: &State, sender: &CommandSender, server: &Server) -> Result<i32, 
 fn set_spawn(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
     let player = require_player(state, sender)?;
     let location = location_of(&player);
+    if !location.is_valid() {
+        return Err(fail(
+            state,
+            "Your current location cannot be used as spawn.",
+        ));
+    }
     *write(&state.spawn) = Some(location.clone());
     state.save_spawn();
     text::send_player_msg(
@@ -577,6 +585,12 @@ fn set_home(
         ));
     }
     let location = location_of(&player);
+    if !location.is_valid() {
+        return Err(fail(
+            state,
+            "Your current location cannot be used as a home.",
+        ));
+    }
     let count = state
         .mutate_profile(&uuid, |profile| {
             profile.homes.insert(
@@ -738,14 +752,10 @@ fn warp(
         .get(&name)
         .cloned()
         .ok_or_else(|| fail(state, &format!("No warp named '{name}'.")))?;
-    if config.warps.per_warp_permissions {
-        let node = warp
-            .permission
-            .clone()
-            .unwrap_or_else(|| format!("pumpkin.unified.warp.{name}"));
-        if !player.has_permission(&node) {
-            return Err(fail(state, "You do not have permission to use that warp."));
-        }
+    if let Some(node) = warp_permission(&name, &warp, config.warps.per_warp_permissions)
+        && !player.has_permission(&node)
+    {
+        return Err(fail(state, "You do not have permission to use that warp."));
     }
     let uuid = player_uuid(&player);
     let now = now_unix();
@@ -765,6 +775,12 @@ fn warp(
     Ok(0)
 }
 
+fn warp_permission(name: &str, warp: &Warp, per_warp_permissions: bool) -> Option<String> {
+    warp.permission
+        .clone()
+        .or_else(|| per_warp_permissions.then(|| format!("pumpkin.unified.warp.{name}")))
+}
+
 fn set_warp(
     state: &State,
     sender: &CommandSender,
@@ -781,15 +797,37 @@ fn set_warp(
             "Warp descriptions are limited to 128 characters.",
         ));
     }
+    let description = if description.is_empty() {
+        read(&state.warps)
+            .get(&name)
+            .map(|warp| warp.description.clone())
+            .unwrap_or_default()
+    } else {
+        description
+    };
+    let location = location_of(&player);
+    if !location.is_valid() {
+        return Err(fail(
+            state,
+            "Your current location cannot be used as a warp.",
+        ));
+    }
     let warp = Warp {
         name: name.clone(),
-        location: location_of(&player),
+        location,
         permission: None,
         description,
         created_by: player.get_name(),
         created_at: now_unix(),
     };
-    write(&state.warps).insert(name.clone(), warp);
+    {
+        let mut warps = write(&state.warps);
+        if !warps.contains_key(&name) && warps.len() >= MAX_WARPS {
+            return Err(fail(state, "The warp limit has been reached."));
+        }
+        let permission = warps.get(&name).and_then(|warp| warp.permission.clone());
+        warps.insert(name.clone(), Warp { permission, ..warp });
+    }
     state.save_warps();
     state.register_content_permission(&format!("pumpkin.unified.warp.{name}"), "Use this warp");
     text::send_player_msg(&player, state, &format!("&aWarp '&f{name}&a' created."));
@@ -826,19 +864,13 @@ fn list_warps(
     let entries: Vec<(String, Warp)> = read(&state.warps)
         .iter()
         .filter(|(name, warp)| {
-            !config.warps.per_warp_permissions
-                || sender.has_permission(
-                    server,
-                    &warp
-                        .permission
-                        .clone()
-                        .unwrap_or_else(|| format!("pumpkin.unified.warp.{name}")),
-                )
+            warp_permission(name, warp, config.warps.per_warp_permissions)
+                .is_none_or(|node| sender.has_permission(server, &node))
         })
         .map(|(name, warp)| (name.clone(), warp.clone()))
         .collect();
     if entries.is_empty() {
-        text::send(sender, state, "&7There are no warps yet.");
+        text::send(sender, state, "&7No warps are available to you.");
         return Ok(0);
     }
     let (page_entries, page, total) = paginate(&entries, page, config.warps.list_per_page);
@@ -973,6 +1005,11 @@ fn accept(
             &player,
             state,
             &format!("&aTeleported to &f{}.", requester.get_name()),
+        );
+        text::send_player_msg(
+            &requester,
+            state,
+            &format!("&a{} accepted your teleport request.", player.get_name()),
         );
     } else {
         teleport(state, server, &requester, &location_of(&player), true)

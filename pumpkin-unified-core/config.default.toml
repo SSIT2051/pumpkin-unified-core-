@@ -44,7 +44,7 @@ allow_cross_world = true
 [warps]
 enabled = true
 teleport_cooldown_seconds = 0
-# Require pumpkin.unified.warp.<name> for each warp.
+# Also require pumpkin.unified.warp.<name> for warps without an explicit permission.
 per_warp_permissions = false
 list_per_page = 10
 

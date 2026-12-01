@@ -183,8 +183,10 @@ pub fn arg_i64(args: &ConsumedArgs, key: &str) -> Option<i64> {
     match args.get_value(key) {
         Arg::Num(Ok(Number::Int32(value))) => Some(i64::from(value)),
         Arg::Num(Ok(Number::Int64(value))) => Some(value),
-        Arg::Num(Ok(Number::Float32(value))) => Some(i64::from(value as i32)),
-        Arg::Num(Ok(Number::Float64(value))) => Some(value as i64),
+        Arg::Num(Ok(Number::Float32(value))) => {
+            value.is_finite().then_some(i64::from(value as i32))
+        }
+        Arg::Num(Ok(Number::Float64(value))) => value.is_finite().then_some(value as i64),
         Arg::Time(value) => Some(i64::from(value)),
         _ => arg_string(args, key).and_then(|value| puc_core::args::parse_i64(&value)),
     }
@@ -194,8 +196,8 @@ pub fn arg_i64(args: &ConsumedArgs, key: &str) -> Option<i64> {
 #[must_use]
 pub fn arg_f64(args: &ConsumedArgs, key: &str) -> Option<f64> {
     match args.get_value(key) {
-        Arg::Num(Ok(Number::Float64(value))) => Some(value),
-        Arg::Num(Ok(Number::Float32(value))) => Some(f64::from(value)),
+        Arg::Num(Ok(Number::Float64(value))) => value.is_finite().then_some(value),
+        Arg::Num(Ok(Number::Float32(value))) => value.is_finite().then_some(f64::from(value)),
         Arg::Num(Ok(Number::Int32(value))) => Some(f64::from(value)),
         Arg::Num(Ok(Number::Int64(value))) => Some(value as f64),
         _ => arg_string(args, key).and_then(|value| puc_core::args::parse_f64(&value)),

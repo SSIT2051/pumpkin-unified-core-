@@ -194,12 +194,14 @@ fn pay(
     if new_to.cents() > max.cents() {
         return Err(fail(state, "That player cannot hold any more money."));
     }
-    state.mutate_profile(&uuid, |profile| {
-        profile.balance_cents = new_from.cents();
-    });
-    state.mutate_profile(&target_uuid, |profile| {
-        profile.balance_cents = new_to.cents();
-    });
+    state
+        .mutate_two_profiles(
+            &uuid,
+            |profile| profile.balance_cents = new_from.cents(),
+            &target_uuid,
+            |profile| profile.balance_cents = new_to.cents(),
+        )
+        .ok_or_else(|| fail(state, "One of the player profiles is no longer available."))?;
     text::send_player_msg(
         &player,
         state,
@@ -237,6 +239,7 @@ fn baltop(state: &State, sender: &CommandSender, args: &ConsumedArgs) -> Result<
     let page = arg_i64(args, "page").unwrap_or(1).max(1) as usize;
     let mut profiles: Vec<_> = crate::state::read(&state.profiles)
         .values()
+        .filter(|profile| !profile.name.trim().is_empty())
         .cloned()
         .collect();
     profiles.sort_by_key(|profile| std::cmp::Reverse(profile.balance_cents));

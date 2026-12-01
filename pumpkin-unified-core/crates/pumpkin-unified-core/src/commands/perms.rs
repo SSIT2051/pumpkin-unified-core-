@@ -21,16 +21,23 @@ use crate::{
     util::{arg_string, fail, require_permission, resolve_profile},
 };
 
+/// Matches the loader cap so the permission table cannot grow past it.
+const MAX_GROUPS: usize = 1_000;
+
 /// Registers `/perm`.
 pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
-    let state = Arc::clone(state);
+    let root_state = Arc::clone(state);
+    let dispatch_state = Arc::clone(state);
     let command = command(
         &["perm", "perms", "permissions", "lp"],
         "Manage permissions",
     )
+    .execute(handler(move |sender, _server, _args| {
+        help(&root_state, &sender)
+    }))
     .then(
         CommandNode::argument("args", &ArgumentType::String(StringType::Greedy)).execute(handler(
-            move |sender, server, args| dispatch(&state, &sender, &server, &args),
+            move |sender, server, args| dispatch(&dispatch_state, &sender, &server, &args),
         )),
     );
     register_command(context, command, "pumpkin.unified.admin");
@@ -83,6 +90,7 @@ const GROUP_ACTIONS: &[&str] = &[
 ];
 
 const USER_ACTIONS: &[&str] = &[
+    "list",
     "info",
     "group",
     "parent",
@@ -233,8 +241,14 @@ fn group_command(
                 }
                 None => 0,
             };
-            if !write(&state.perms).add_group(&name, weight) {
-                return Err(fail(state, &format!("Group '{name}' already exists.")));
+            {
+                let mut data = write(&state.perms);
+                if data.groups.len() >= MAX_GROUPS {
+                    return Err(fail(state, "The group limit has been reached."));
+                }
+                if !data.add_group(&name, weight) {
+                    return Err(fail(state, &format!("Group '{name}' already exists.")));
+                }
             }
             state.save_permissions();
             text::send(sender, state, &format!("&aCreated group '&f{name}&a'."));
@@ -347,10 +361,11 @@ fn group_command(
             validate_node(state, node)?;
             let changed = match operation {
                 "set" => {
-                    let value = args
-                        .get(4)
-                        .and_then(|value| puc_core::args::parse_bool(value))
-                        .ok_or_else(|| fail(state, "Expected true or false."))?;
+                    let value = match args.get(4) {
+                        Some(value) => puc_core::args::parse_bool(value)
+                            .ok_or_else(|| fail(state, "Expected true or false."))?,
+                        None => true,
+                    };
                     write(&state.perms)
                         .set_group_permission(&name, node, value)
                         .is_some()
@@ -414,8 +429,38 @@ fn user_command(
     let Some(action) = args.first().map(String::as_str) else {
         return help(state, sender);
     };
+    if action == "list" {
+        let data = read(&state.perms);
+        if data.users.is_empty() {
+            text::send(sender, state, "&7No users with permission data.");
+            return Ok(0);
+        }
+        text::send(sender, state, &format!("&6Users &7({})", data.users.len()));
+        for (uuid, user) in data.users.iter().take(50) {
+            let name = state
+                .profile(uuid)
+                .map_or_else(|| uuid.clone(), |profile| profile.name);
+            text::send(
+                sender,
+                state,
+                &format!(
+                    "&e{name} &7groups={} perms={}",
+                    if user.groups.is_empty() {
+                        "-".to_string()
+                    } else {
+                        user.groups.join(",")
+                    },
+                    user.permissions.len()
+                ),
+            );
+        }
+        if data.users.len() > 50 {
+            text::send(sender, state, "&7Showing the first 50 users.");
+        }
+        return Ok(0);
+    }
     let name_index = match action {
-        "group" | "perm" => 2,
+        "group" | "parent" | "perm" => 2,
         _ => 1,
     };
     let name = args.get(name_index).ok_or_else(|| {
@@ -455,7 +500,7 @@ fn user_command(
             }
             Ok(0)
         }
-        "group" => {
+        "group" | "parent" => {
             let operation = args.get(1).map(String::as_str).ok_or_else(|| {
                 fail(
                     state,
@@ -497,10 +542,11 @@ fn user_command(
             validate_node(state, node)?;
             let changed = match operation {
                 "set" => {
-                    let value = args
-                        .get(4)
-                        .and_then(|value| puc_core::args::parse_bool(value))
-                        .ok_or_else(|| fail(state, "Expected true or false."))?;
+                    let value = match args.get(4) {
+                        Some(value) => puc_core::args::parse_bool(value)
+                            .ok_or_else(|| fail(state, "Expected true or false."))?,
+                        None => true,
+                    };
                     write(&state.perms)
                         .set_user_permission(&profile.uuid, node, value)
                         .is_some()
@@ -570,6 +616,12 @@ fn validate_label(state: &State, value: &str) -> Result<(), CommandError> {
             "Prefixes and suffixes are limited to 64 characters.",
         ));
     }
+    if value.chars().any(char::is_control) {
+        return Err(fail(
+            state,
+            "Prefixes and suffixes cannot contain control characters.",
+        ));
+    }
     Ok(())
 }
 
@@ -584,7 +636,9 @@ fn help(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
         "&e/perm group list|info <group>|create <group> [weight]|delete <group>",
         "&e/perm group parent add|remove <group> <parent>",
         "&e/perm group perm set|unset <group> <node> [true|false]",
+        "&e/perm group weight <group> <weight>",
         "&e/perm group prefix|suffix <group> <text...>",
+        "&e/perm user list",
         "&e/perm user info <player>",
         "&e/perm user group add|remove <player> <group>",
         "&e/perm user perm set|unset <player> <node> [true|false]",

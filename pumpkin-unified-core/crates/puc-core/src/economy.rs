@@ -49,7 +49,8 @@ impl Money {
             return Err(MoneyError::OutOfRange);
         }
         let cents = (units * CENTS_PER_UNIT as f64).round();
-        if cents > i64::MAX as f64 || cents < i64::MIN as f64 {
+        // `i64::MAX as f64` rounds up to 2^63, which is outside the i64 range.
+        if cents >= i64::MAX as f64 || cents < i64::MIN as f64 {
             return Err(MoneyError::OutOfRange);
         }
         Ok(Self(cents as i64))
@@ -193,6 +194,7 @@ mod tests {
         assert_eq!(Money::from_units(0.1).unwrap().cents(), 10);
         assert_eq!(Money::from_units(-2.5).unwrap().cents(), -250);
         assert!(Money::from_units(f64::NAN).is_err());
+        assert!(Money::from_units(i64::MAX as f64).is_err());
     }
 
     #[test]

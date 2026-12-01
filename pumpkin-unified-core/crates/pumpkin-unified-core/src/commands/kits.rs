@@ -20,6 +20,9 @@ use crate::{
     util::{arg_string, fail, player_uuid, require_player},
 };
 
+/// Matches the loader cap so the in-memory kit table cannot grow past it.
+const MAX_KITS: usize = 200;
+
 /// Registers kit commands.
 pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
     let claim_state = Arc::clone(state);
@@ -77,6 +80,9 @@ fn claim(
     let Some(raw) = arg_string(args, "name") else {
         return list(state, sender);
     };
+    if raw.eq_ignore_ascii_case("list") {
+        return list(state, sender);
+    }
     let player = require_player(state, sender)?;
     let config = state.config();
     if !config.kits.enabled {
@@ -293,7 +299,7 @@ fn list(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
         let remaining = cooldowns
             .as_ref()
             .and_then(|cooldowns| cooldowns.get(&name))
-            .map_or(0, |expiry| (expiry - now).max(0));
+            .map_or(0, |expiry| expiry.saturating_sub(now).max(0));
         let status = if remaining > 0 {
             format!(" &c{}", format_duration(remaining as u64))
         } else {
@@ -365,7 +371,13 @@ fn create(state: &State, sender: &CommandSender, args: &ConsumedArgs) -> Result<
         commands: Vec::new(),
         description: String::new(),
     };
-    write(&state.kits).kits.insert(name.clone(), kit);
+    {
+        let mut kits = write(&state.kits);
+        if !kits.kits.contains_key(&name) && kits.kits.len() >= MAX_KITS {
+            return Err(fail(state, "The kit limit has been reached."));
+        }
+        kits.kits.insert(name.clone(), kit);
+    }
     state.save_kits();
     text::send_player_msg(&player, state, &format!("&aKit '&f{name}&a' created."));
     Ok(0)

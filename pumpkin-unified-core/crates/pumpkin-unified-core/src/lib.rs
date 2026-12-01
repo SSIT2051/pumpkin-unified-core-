@@ -53,9 +53,6 @@ impl Plugin for UnifiedCorePlugin {
         let state = Arc::new(state);
         let server = context.get_server();
         state.initialize_online(&server);
-        for player in server.get_all_players() {
-            tab::update_player(&state, &server, &player);
-        }
 
         let config = state.config();
         permissions::register_all(&context, &config, &state)?;
@@ -63,6 +60,10 @@ impl Plugin for UnifiedCorePlugin {
         events::register(&context, &state)?;
         tasks::register(&context, &state);
         state.bind_context(context);
+        state.register_content_permissions();
+        for player in server.get_all_players() {
+            tab::update_player(&state, &server, &player);
+        }
 
         if self.state.set(Arc::clone(&state)).is_err() {
             return Err("plugin was loaded twice".to_string());

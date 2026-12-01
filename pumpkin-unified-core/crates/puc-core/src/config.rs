@@ -483,7 +483,8 @@ impl Config {
         if !economy.min_balance.is_finite() {
             economy.min_balance = 0.0;
         }
-        let max_units = (i64::MAX / crate::economy::CENTS_PER_UNIT) as f64;
+        // Leaves headroom so converting back to cents still fits in i64.
+        let max_units = (i64::MAX / 4 / crate::economy::CENTS_PER_UNIT) as f64;
         economy.min_balance = economy.min_balance.clamp(-max_units, max_units);
         if !economy.max_balance.is_finite() {
             economy.max_balance = economy.min_balance;
@@ -526,7 +527,14 @@ impl Config {
             .kits
             .default_cooldown_seconds
             .min(MAX_TASK_INTERVAL_SECONDS);
-        if self.protection.build_permission.trim().is_empty() {
+        self.protection.build_permission = self.protection.build_permission.trim().to_string();
+        if self.protection.build_permission.is_empty()
+            || self
+                .protection
+                .build_permission
+                .chars()
+                .any(char::is_whitespace)
+        {
             self.protection.build_permission = "pumpkin.unified.build".to_string();
         }
         truncate(&mut self.protection.build_permission, 128);
@@ -558,11 +566,14 @@ impl Config {
             .timeout_seconds
             .clamp(30, MAX_TASK_INTERVAL_SECONDS);
         if self.afk.kick_after_seconds > 0 {
-            self.afk.kick_after_seconds = self
+            self.afk.timeout_seconds = self
                 .afk
-                .kick_after_seconds
-                .max(self.afk.timeout_seconds.saturating_add(30))
-                .min(MAX_TASK_INTERVAL_SECONDS);
+                .timeout_seconds
+                .min(MAX_TASK_INTERVAL_SECONDS.saturating_sub(30));
+            self.afk.kick_after_seconds = self.afk.kick_after_seconds.clamp(
+                self.afk.timeout_seconds.saturating_add(30),
+                MAX_TASK_INTERVAL_SECONDS,
+            );
         }
 
         self.scheduler.announcement_interval_seconds = self
@@ -577,7 +588,12 @@ impl Config {
         for task in &mut self.scheduler.tasks {
             task.interval_seconds = task.interval_seconds.clamp(10, MAX_TASK_INTERVAL_SECONDS);
             truncate(&mut task.name, 64);
-            task.command = task.command.trim().trim_start_matches('/').to_string();
+            task.command = task
+                .command
+                .replace(['\n', '\r'], " ")
+                .trim()
+                .trim_start_matches('/')
+                .to_string();
             truncate(&mut task.command, 256);
         }
         self.scheduler.tasks.retain(|task| !task.command.is_empty());
@@ -759,7 +775,7 @@ mod tests {
             .collect();
         config.sanitize();
         assert_eq!(config.storage.autosave_seconds, 3600);
-        assert_eq!(config.afk.timeout_seconds, 7 * 24 * 60 * 60);
+        assert_eq!(config.afk.timeout_seconds, 7 * 24 * 60 * 60 - 30);
         assert_eq!(config.afk.kick_after_seconds, 7 * 24 * 60 * 60);
         assert_eq!(
             config.scheduler.announcement_interval_seconds,
@@ -792,6 +808,18 @@ mod tests {
         assert_eq!(config.tpa.timeout_seconds, 5);
         assert_eq!(config.protection.build_permission, "pumpkin.unified.build");
         assert!(config.scheduler.tasks.is_empty());
+    }
+
+    #[test]
+    fn sanitized_balance_limits_round_trip_through_money() {
+        let mut config = Config::default();
+        config.economy.min_balance = f64::MIN;
+        config.economy.max_balance = f64::MAX;
+        config.economy.starting_balance = f64::MAX;
+        config.sanitize();
+        assert!(crate::economy::Money::from_units(config.economy.min_balance).is_ok());
+        assert!(crate::economy::Money::from_units(config.economy.max_balance).is_ok());
+        assert!(crate::economy::Money::from_units(config.economy.starting_balance).is_ok());
     }
 
     #[test]

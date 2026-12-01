@@ -97,6 +97,24 @@ pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
     Ok(())
 }
 
+fn mark_activity(state: &State, server: &Server, player: &pumpkin_plugin_api::player::Player) {
+    let uuid = player_uuid(player);
+    let now = now_unix();
+    write(&state.runtime)
+        .last_activity
+        .insert(uuid.clone(), now);
+    if state.is_afk(&uuid) {
+        state.set_afk(&uuid, false, now);
+        if state.config().afk.broadcast {
+            text::broadcast_msg(
+                server,
+                state,
+                &format!("&e{} &7is no longer AFK.", player.get_name()),
+            );
+        }
+    }
+}
+
 struct JoinHandler {
     state: Arc<State>,
 }
@@ -114,8 +132,7 @@ impl EventHandler<PlayerJoinEvent> for JoinHandler {
         let ip = player.get_ip();
         let config = self.state.config();
 
-        let profile = self.state.ensure_profile(&uuid, &name);
-        let _ = profile;
+        self.state.ensure_profile(&uuid, &name);
         self.state.mutate_profile(&uuid, |profile| {
             profile.record_join(&name, now);
             profile.record_ip(&ip, now, config.storage.max_ip_history);
@@ -162,19 +179,19 @@ impl EventHandler<PlayerJoinEvent> for JoinHandler {
                 continue;
             }
             let other_vanished = vanished.contains(&other_uuid);
+            let other_can_see = other.has_permission("pumpkin.unified.vanish.see");
+            if vanished.contains(&uuid)
+                && !other_can_see
+                && let Some(handle) = server.get_player_by_name(&name)
+            {
+                other.hide_player(handle);
+            }
             if other_vanished {
                 if can_see {
                     player.show_player(other);
                 } else {
                     player.hide_player(other);
                 }
-                continue;
-            }
-            if vanished.contains(&uuid)
-                && !other.has_permission("pumpkin.unified.vanish.see")
-                && let Some(handle) = server.get_player_by_name(&name)
-            {
-                other.hide_player(handle);
             }
         }
         tracing::info!("{name} joined ({})", player.get_ip());
@@ -200,6 +217,7 @@ impl EventHandler<PlayerCommandPreprocessEvent> for MuteCommandGuard {
             .insert(uuid.clone(), now);
         let command = event
             .command
+            .trim_start()
             .trim_start_matches('/')
             .split_whitespace()
             .next()
@@ -330,7 +348,7 @@ struct ChatHandler {
 impl EventHandler<PlayerChatEvent> for ChatHandler {
     fn handle(
         &self,
-        _server: Server,
+        server: Server,
         mut event: EventData<PlayerChatEvent>,
     ) -> EventData<PlayerChatEvent> {
         let player = &event.player;
@@ -352,20 +370,7 @@ impl EventHandler<PlayerChatEvent> for ChatHandler {
         if !config.chat.enabled {
             return event;
         }
-        {
-            let mut runtime = write(&self.state.runtime);
-            runtime.last_activity.insert(uuid.clone(), now);
-        }
-        if self.state.is_afk(&uuid) {
-            self.state.set_afk(&uuid, false, now);
-            if config.afk.broadcast {
-                text::broadcast_msg(
-                    &_server,
-                    &self.state,
-                    &format!("&e{} &7is no longer AFK.", player.get_name()),
-                );
-            }
-        }
+        mark_activity(&self.state, &server, player);
         if event.message.chars().count() > config.chat.max_length {
             event.cancelled = true;
             player.send_system_message(
@@ -402,8 +407,8 @@ impl EventHandler<PlayerChatEvent> for ChatHandler {
         } else {
             escape_codes(&event.message)
         };
-        let online = _server.get_player_count().to_string();
-        let max = _server.get_max_players().to_string();
+        let online = server.get_player_count().to_string();
+        let max = server.get_max_players().to_string();
         let world = player.get_world().get_id();
         let formatted = replace(
             &config.chat.format,
@@ -423,7 +428,7 @@ impl EventHandler<PlayerChatEvent> for ChatHandler {
 
         let origin = location_of(player);
         let recipients = if event.recipients.is_empty() {
-            _server.get_all_players()
+            server.get_all_players()
         } else {
             std::mem::take(&mut event.recipients)
         };
@@ -450,14 +455,15 @@ fn censor(input: &str, words: &[String]) -> String {
     let mut index = 0;
     while index < chars.len() {
         let matched = words.iter().find_map(|word| {
-            let candidate: Vec<char> = word.chars().collect();
-            (!candidate.is_empty()
-                && index + candidate.len() <= chars.len()
-                && chars[index..index + candidate.len()]
-                    .iter()
-                    .zip(&candidate)
-                    .all(|(left, right)| left.eq_ignore_ascii_case(right)))
-            .then_some(candidate.len())
+            let mut length = 0;
+            for (offset, expected) in word.chars().enumerate() {
+                let actual = chars.get(index + offset)?;
+                if !actual.eq_ignore_ascii_case(&expected) {
+                    return None;
+                }
+                length = offset + 1;
+            }
+            (length > 0).then_some(length)
         });
         if let Some(length) = matched {
             out.push_str("***");
@@ -518,9 +524,12 @@ struct BuildProtection {
 impl EventHandler<BlockBreakEvent> for BuildProtection {
     fn handle(
         &self,
-        _server: Server,
+        server: Server,
         mut event: EventData<BlockBreakEvent>,
     ) -> EventData<BlockBreakEvent> {
+        if let Some(player) = &event.player {
+            mark_activity(&self.state, &server, player);
+        }
         let config = self.state.config();
         if !config.protection.enabled {
             return event;
@@ -541,9 +550,10 @@ struct PlaceProtection {
 impl EventHandler<BlockPlaceEvent> for PlaceProtection {
     fn handle(
         &self,
-        _server: Server,
+        server: Server,
         mut event: EventData<BlockPlaceEvent>,
     ) -> EventData<BlockPlaceEvent> {
+        mark_activity(&self.state, &server, &event.player);
         let config = self.state.config();
         if config.protection.enabled
             && !event

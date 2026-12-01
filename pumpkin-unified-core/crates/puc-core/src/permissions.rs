@@ -350,25 +350,16 @@ impl PermissionData {
                 }
             }
         }
-        for group in self.groups.keys() {
-            let mut seen = BTreeSet::new();
-            if self.detect_cycle(group, group, &mut seen) {
+        for (group, entry) in &self.groups {
+            if entry
+                .parents
+                .iter()
+                .any(|parent| self.reaches(parent, group))
+            {
                 issues.push(format!("group '{group}' is part of an inheritance cycle"));
             }
         }
         issues
-    }
-
-    fn detect_cycle(&self, start: &str, current: &str, seen: &mut BTreeSet<String>) -> bool {
-        if !seen.insert(current.to_string()) {
-            return current == start;
-        }
-        self.groups.get(current).is_some_and(|group| {
-            group
-                .parents
-                .iter()
-                .any(|parent| self.detect_cycle(start, parent, seen))
-        })
     }
 }
 

@@ -64,6 +64,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["list", "who"],
         "List online players",
         "pumpkin.unified.list",
+        false,
         list,
     );
     register_simple(
@@ -72,6 +73,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["whois"],
         "Inspect a player",
         "pumpkin.unified.whois",
+        true,
         whois,
     );
     register_simple(
@@ -80,6 +82,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["seen"],
         "Show when a player was last online",
         "pumpkin.unified.seen",
+        true,
         seen,
     );
     register_simple(
@@ -88,6 +91,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["ping"],
         "Show latency",
         "pumpkin.unified.ping",
+        true,
         ping,
     );
     register_simple(
@@ -96,6 +100,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["playtime"],
         "Show playtime",
         "pumpkin.unified.playtime",
+        true,
         playtime,
     );
     register_simple(
@@ -104,6 +109,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["afk"],
         "Toggle AFK",
         "pumpkin.unified.afk",
+        false,
         afk,
     );
     register_simple(
@@ -112,6 +118,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["motd"],
         "Show the MOTD",
         "pumpkin.unified.motd",
+        false,
         motd,
     );
     register_simple(
@@ -120,6 +127,7 @@ fn register_chat(context: &Context, state: &Arc<State>) {
         &["rules"],
         "Show the server rules",
         "pumpkin.unified.rules",
+        false,
         rules,
     );
 }
@@ -130,19 +138,23 @@ fn register_simple(
     names: &[&str],
     description: &str,
     permission: &str,
+    with_player: bool,
     apply: fn(&State, &CommandSender, &Server, &ConsumedArgs) -> Result<i32, CommandError>,
 ) {
     let state_self = Arc::clone(state);
-    let state_other = Arc::clone(state);
-    let command = command(names, description)
-        .execute(handler(move |sender, server, args| {
-            apply(&state_self, &sender, &server, &args)
-        }))
-        .then(
+    let command = command(names, description).execute(handler(move |sender, server, args| {
+        apply(&state_self, &sender, &server, &args)
+    }));
+    let command = if with_player {
+        let state_other = Arc::clone(state);
+        command.then(
             CommandNode::argument("player", &ArgumentType::String(StringType::SingleWord)).execute(
                 handler(move |sender, server, args| apply(&state_other, &sender, &server, &args)),
             ),
-        );
+        )
+    } else {
+        command
+    };
     register_command(context, command, permission);
 }
 
@@ -494,6 +506,9 @@ fn afk(
     server: &Server,
     _args: &ConsumedArgs,
 ) -> Result<i32, CommandError> {
+    if !state.config().afk.enabled {
+        return Err(fail(state, "AFK is disabled."));
+    }
     let player = require_player(state, sender)?;
     let uuid = player_uuid(&player);
     let now = now_unix();
@@ -516,6 +531,16 @@ fn afk(
                 &format!("&e{} &7is now AFK.", player.get_name()),
             );
         }
+    } else {
+        text::send_player_msg(
+            &player,
+            state,
+            if was_afk {
+                "&aYou are no longer AFK."
+            } else {
+                "&eYou are now AFK."
+            },
+        );
     }
     Ok(0)
 }
