@@ -71,12 +71,17 @@ with unsafe shortcuts.
 [plugins]
 enabled = true
 hot_reload = false
-ask_permission_confirmation = false
+ask_permission_confirmation = true
 allow_unsigned = true
+
+[plugins.overrides."Pumpkin Unified Core"]
+enabled = true
 allowed_permissions = ["fs.read.data", "fs.write.data"]
-blocked_permissions = []
-inherit_env = false
 ```
+
+The override key is the plugin metadata name, including the spaces. Pre-approving the capabilities
+per plugin keeps the confirmation prompt enabled for everything else and works on a headless
+server, where the prompt cannot be answered.
 
 Use signed plugins in production if your host supports it. The two `fs.*.data` capabilities are the
 only ones requested. `inherit_env = false` is intentional: the plugin has no reason to read the
