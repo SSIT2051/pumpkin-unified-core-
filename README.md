@@ -1,13 +1,41 @@
 # Pumpkin Unified Core
 
-Documentation: <https://ssit2051.github.io/pumpkin-unified-core-/>
+<p align="center">
+  <a href="https://github.com/SSIT2051/pumpkin-unified-core-/actions/workflows/build-wasm.yml"><img alt="Build" src="https://github.com/SSIT2051/pumpkin-unified-core-/actions/workflows/build-wasm.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/SSIT2051/pumpkin-unified-core-/releases"><img alt="Release" src="https://img.shields.io/github/v/release/SSIT2051/pumpkin-unified-core-?label=release&color=orange"></a>
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/"><img alt="Docs" src="https://img.shields.io/badge/docs-online-2ea44f?logo=readthedocs&logoColor=white"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+  <a href="https://github.com/Pumpkin-MC/Pumpkin"><img alt="Pumpkin" src="https://img.shields.io/badge/Pumpkin-0.2.2%2B26.3--26.60-orange"></a>
+  <a href="https://docs.pumpkinmc.org/plugin-dev/introduction"><img alt="WASI" src="https://img.shields.io/badge/WASI-wasm32--wasip2-654ff0"></a>
+</p>
+
+<p align="center">
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/"><img alt="CMI refugees" src="https://visitor-badge.laobi.icu/badge?page_id=SSIT2051.pumpkin-unified-core&amp;left_text=CMI%20refugees&amp;left_color=black&amp;right_color=orange"></a>
+</p>
+
+<p align="center">
+  <b>One Wasm plugin. One data folder. One command surface.</b><br>
+  EssentialsX, LuckPerms, chat/tab, staff tools, holograms, portals and light tracking for
+  <a href="https://github.com/Pumpkin-MC/Pumpkin">Pumpkin</a>.
+</p>
+
+<p align="center">
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/">Documentation</a> ·
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/docs/getting-started/installation">Install</a> ·
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/docs/reference/commands">Commands</a> ·
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/docs/guides/world-tools">World tools</a> ·
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/docs/compatibility/migration">CMI migration</a> ·
+  <a href="https://ssit2051.github.io/pumpkin-unified-core-/docs/development/roadmap">Roadmap</a>
+</p>
+
+> The visitor counter is the only part of this project not sandboxed.
 
 One Wasm plugin for [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) that replaces the
 EssentialsX/LuckPerms stack most Java servers install separately. It targets Pumpkin's
 stable Wasm plugin ABI and is built as a `wasm32-wasip2` component, not a native `.so`.
 
-The plugin covers server basics, chat/tab, staff tools, light player tracking, text
-holograms, right-click block portals, elevators and command signs. Item/image holograms,
+The plugin covers server basics, chat/tab, staff tools, light player tracking, text and
+item holograms, right-click block portals, elevators and command signs. Image holograms,
 particle portals, armour-stand poses and offline inventory editing are tracked in the
 [Roadmap](#roadmap).
 
@@ -92,7 +120,7 @@ Official sources:
 4. Start Pumpkin. The log should contain a line like:
 
    ```text
-   Pumpkin Unified Core 0.1.0 loaded from ...
+   Pumpkin Unified Core 0.2.0 loaded from ...
    ```
 
 5. Edit the generated `config.toml`, `kits.toml` and `permissions.json`, then run
@@ -162,6 +190,12 @@ The tab list can show online counts, TPS, ping, playtime and the player's primar
 in `holograms.json` and respawns them after a restart or `/puc reload`. New holograms are
 anchored above the player. Text uses the same legacy colour codes as chat.
 
+`/hologram createitem <name> <item>` creates a floating item display, for example
+`/hologram createitem diamond_sword showcase`. `/hologram setitem` changes the item,
+`/hologram settext` turns the display back into text, and `/hologram scale` resizes it
+from `0.25` to `4.0`. Item IDs may be bare (`diamond`) or namespaced
+(`minecraft:diamond`).
+
 `/portal create <name> <warp>`, `/portal link`, `/portal permission`, `/portal delete`
 and `/portal list` turn the block you are looking at into a right-click portal. Portals
 store the destination location, so they keep working if the warp is later removed. Set
@@ -220,7 +254,7 @@ parentheses. Full aliases are listed in `permissions.rs`; the common ones are:
 | Admin | `/puc info`, `/puc reload`, `/puc help`, `/perm ...` | `info` (ALLOW), `admin` (OP4) |
 | Protection | build events | `build` (ALLOW) |
 | Chat extras | colour and filtering | `chat.color`, `chat.bypass` (OP2) |
-| Holograms | `/hologram ...` | `hologram.admin` (OP2) |
+| Holograms | `/hologram ...`, including `createitem`, `setitem`, `settext`, `scale` | `hologram.admin` (OP2) |
 | Portals | `/portal ...` | `portal.admin` (OP2), `portal.use` (ALLOW) |
 | Interactive | right-click elevator/sign | `elevator`, `sign.use` (ALLOW) |
 | Audit | `/audit [page]` | `audit` (OP3) |
@@ -308,7 +342,7 @@ Pumpkin host builds expose it as the plugin's WASI `data` preopen.
 The CMI feature split has eight parts. This module covers 1, 3, 5, 7, most of 2, 4 and
 6, and a light version of 8. Remaining work needs host APIs that are still settling:
 
-- Item and image holograms, per-player visibility and line spacing controls.
+- Image holograms, per-player visibility and line spacing controls.
 - Particle portals and portals that run a command on entry.
 - Armour-stand pose editing and clickable command blocks beyond signs.
 - Offline inventory editing; the current host exposes online inventories only.

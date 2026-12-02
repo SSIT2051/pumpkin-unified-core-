@@ -1,6 +1,6 @@
 ---
 title: Holograms, portals and interactive blocks
-description: Set up text holograms, right-click portals, elevators and command signs.
+description: Set up text and item holograms, right-click portals, elevators and command signs.
 ---
 
 # Holograms, portals and interactive blocks
@@ -21,7 +21,8 @@ Create a hologram above your current position:
 
 `/hologram setline <name> <line> <text>` replaces one line, `/hologram removeline
 <name> <line>` removes it, and `/hologram movehere <name>` moves the whole display above
-you. Lines use the same `&` colour codes as chat.
+you. `/hologram scale <name> <scale>` resizes text or item displays from `0.25` to `4.0`.
+Lines use the same `&` colour codes as chat.
 
 Holograms are written to `holograms.json` after every change. The plugin removes and
 respawns its own display entities on startup, unload and `/puc reload`, so the stored
@@ -39,8 +40,22 @@ see_through = false
 shadow = true
 ```
 
-Only text displays are implemented. Item and image displays, line spacing and per-player
-visibility need host APIs that are not stable yet.
+## Item holograms
+
+Create a floating item above your position:
+
+```text
+/hologram createitem diamond_sword showcase
+```
+
+The item is rendered as an item display entity, not as a dropped item, so it cannot be
+picked up. `/hologram setitem showcase minecraft:emerald` changes it, and
+`/hologram settext showcase Back to text` converts it back to a text display. Item IDs
+may be bare (`diamond`) or namespaced (`minecraft:diamond`). `/hologram scale showcase 1.5`
+changes the display size; the allowed range is `0.25` to `4.0`.
+
+Item displays ignore `line_width`, `see_through` and `shadow`. Image displays, line
+spacing and per-player visibility need host APIs that are not stable yet.
 
 ## Portals
 

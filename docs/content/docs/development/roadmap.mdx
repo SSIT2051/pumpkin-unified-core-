@@ -18,7 +18,7 @@ the parts that map cleanly to the stable Pumpkin `0.2.1` WIT.
 | Permissions | Implemented | groups, users, weights, parents, prefixes, wildcards; no contexts/tracks |
 | Scheduler | Partial | announcements and arbitrary console tasks; no cron syntax or per-task permissions |
 | Player tracker | Partial | playtime, first join, last seen, IP history, warnings and a bounded audit log |
-| Holograms | Partial | text displays, persistence, reload; no item/image or per-player visibility |
+| Holograms | Partial | text and item displays, persistence, reload; no image displays or per-player visibility |
 | Portals | Partial | right-click block portals to a stored location or warp; no particle regions |
 | Interactive blocks | Partial | elevators and command signs; no armour-stand pose editor |
 
@@ -27,8 +27,8 @@ the parts that map cleanly to the stable Pumpkin `0.2.1` WIT.
 These are not missing because the code is unfinished; they are missing because implementing them
 against an early API would create behavior that breaks on the next host release.
 
-- **Item and image holograms** need item and block display entities plus per-player visibility.
-  Text displays are stable and implemented.
+- **Image holograms** need block display entities with map or custom image data. Text and item
+  displays are stable and implemented.
 - **Particle portals and region portals** need particle tick hooks and movement checks. The current
   implementation uses right-click block triggers, which the stable event surface supports.
 - **Armour-stand pose editing** needs entity pose data and inventory UI. Command signs and
@@ -43,7 +43,7 @@ against an early API would create behavior that breaks on the next host release.
 1. Keep the `0.2.1` line green on the released host and test each new Pumpkin release explicitly.
 2. Improve the real-client checklist and record the tested release in the README.
 3. Add a small, tested import path for the flat data formats (not a guessed NBT converter).
-4. Add item/image holograms and per-player visibility when the host exposes them.
+4. Add image holograms and per-player visibility when the host exposes them.
 5. Keep the command/permission catalog generated from source so docs cannot drift.
 
 ## Longer-term migration

@@ -154,6 +154,8 @@ This is the plugin spawn used by `/spawn`; it is not Pumpkin's world spawn.
         "pitch": 0.0
       },
       "lines": ["Welcome to the server"],
+      "item": null,
+      "scale": 1.0,
       "created_by": "Steve",
       "created_at": 1760000000,
       "entity_uuid": null
@@ -162,9 +164,10 @@ This is the plugin spawn used by `/spawn`; it is not Pumpkin's world spawn.
 }
 ```
 
-`entity_uuid` is written by the plugin after it spawns the display. On startup and reload the old
-entity is removed if it still exists, then a new one is spawned and the field is updated. Do not
-edit `entity_uuid` by hand.
+`item` is `null` for a text display. Set it to an item ID such as `minecraft:diamond` for an item
+display; `lines` is then ignored. `scale` is clamped to `0.25` through `4.0`. `entity_uuid` is written by the plugin after it spawns the
+display. On startup and reload the old entity is removed if it still exists, then a new one is
+spawned and the field is updated. Do not edit `entity_uuid` by hand.
 
 ## `portals.json`
 

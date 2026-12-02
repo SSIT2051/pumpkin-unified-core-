@@ -26,11 +26,11 @@ crate only converts Pumpkin events, commands and player APIs into those rules.
 | Chat and tab | `/msg`, `/reply`, `/broadcast`, `/list`, `/whois`; chat format; tab header/footer | EssentialsX Chat + TAB |
 | Permissions | `/perm group ...`, `/perm user ...` | LuckPerms-style groups and nodes |
 | Automation | announcements, timed commands, AFK checks, autosave | CommandTimer basics |
-| Holograms | `/hologram create`, add/set/remove lines, move, delete | DecentHolograms (text only) |
+| Holograms | `/hologram create`, `createitem`, add/set/remove lines, move, delete | DecentHolograms (text and item displays) |
 | Portals | `/portal create`, link, permission, delete | AdvancedPortals (block triggers) |
 | Interactive | elevators, command signs, `/audit` | Elevator + CommandTimer audit |
 
-Item/image holograms, particle portals, armour-stand poses, offline inventory editing and a
+Image holograms, particle portals, armour-stand poses, offline inventory editing and a
 deep item audit are still partial or deferred. See [Roadmap](/docs/development/roadmap).
 
 ## Compatibility
@@ -57,8 +57,9 @@ changing the target.
   APIs rather than reimplementing them.
 - **Synchronous gameplay.** Teleports, inventory changes, permissions and profile mutations happen
   in command or tick callbacks. No background thread mutates game state.
-- **Boring storage.** `config.toml`, `kits.toml`, `permissions.json`, `warps.json`, `spawn.json` and
-  one JSON file per player. Writes go through a temporary file and rename.
+- **Boring storage.** `config.toml`, `kits.toml`, `permissions.json`, `warps.json`, `spawn.json`,
+  `holograms.json`, `portals.json`, `audit.json` and one JSON file per player. Writes go through a
+  temporary file and rename.
 - **Bounded input.** Names, durations, messages, permission nodes, warp counts, kit counts and
   profile lists are capped before they are stored or displayed.
 - **One plugin, explicit scope.** A missing feature is documented instead of being half-wired to an
@@ -71,5 +72,7 @@ changing the target.
 - [Command reference](/docs/reference/commands)
 - [Permission catalog](/docs/reference/permissions)
 - [Configuration reference](/docs/reference/configuration)
+- [Holograms, portals and interactive blocks](/docs/guides/world-tools)
 - [Migrating from CMI, EssentialsX or LuckPerms](/docs/compatibility/migration)
 - [Architecture and development](/docs/development/architecture)
+- [Roadmap and scope](/docs/development/roadmap)

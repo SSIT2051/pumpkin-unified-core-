@@ -91,7 +91,7 @@ capabilities. They are the only capabilities the plugin requests. Do not disable
 A successful load prints a line like:
 
 ```text
-Pumpkin Unified Core 0.1.0 loaded from data
+Pumpkin Unified Core 0.2.0 loaded from data
 ```
 
 Run:
@@ -115,10 +115,13 @@ kits.toml
 permissions.json
 warps.json
 spawn.json
+holograms.json
+portals.json
+audit.json
 players/<uuid>.json
 ```
 
-The first four are readable and editable while the server is stopped. Config changes made in
+All of them are readable and editable while the server is stopped. Config changes made in
 `config.toml` can be applied with `/puc reload`. See [Data and storage](/docs/reference/data-storage)
 for the exact shapes.
 

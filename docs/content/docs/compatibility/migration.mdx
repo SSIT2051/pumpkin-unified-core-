@@ -30,16 +30,17 @@ if you want to script a conversion.
 | `/lp ...` | `/perm ...`, `/lp` | groups, users, parents, nodes, weights, prefixes |
 | `/cmi ...` | `/puc ...`, `/cmi` | compatibility root alias |
 
-Text holograms, right-click block portals, elevators and command signs are implemented with the
-new `/hologram`, `/portal` and interactive-block settings. Item/image holograms, particle portals,
-armour-stand poses, kit signs, jails, invsee, socialspy and the full CMI scheduler command surface
-are not implemented. They are documented as roadmap items, not silently accepted.
+Text and item holograms, right-click block portals, elevators and command signs are implemented
+with the new `/hologram`, `/portal` and interactive-block settings. Image holograms, particle
+portals, armour-stand poses, kit signs, jails, invsee, socialspy and the full CMI scheduler
+command surface are not implemented. They are documented as roadmap items, not silently accepted.
 
 CMI's world-tool commands do not map one-to-one. The replacements are:
 
 | CMI feature | Pumpkin Unified Core |
 | --- | --- |
 | Floating text | `/hologram create <name> <text>`, then `addline`, `setline`, `removeline`, `movehere`, `delete` |
+| Floating item | `/hologram createitem <name> <item>`, then `setitem` or `settext` |
 | Portal trigger blocks | `/portal create <name> <warp>`, then `link`, `permission`, `delete` |
 | Elevator blocks | Place the configured `interactive.elevator_block`; right-click to go up, sneak-right-click to go down |
 | Command signs | First line `[puc]`, following lines are commands |
@@ -132,7 +133,7 @@ conversion like this.
 | Bans | Pumpkin owns the ban file; plugin profiles do not duplicate ban state |
 | Permissions | no contexts, tracks, temporary nodes or web editor |
 | Storage | local files only; no SQLite/MySQL/Redis |
-| Holograms/portals | text holograms and right-click block portals are implemented; item displays and particle regions are not |
+| Holograms/portals | text and item holograms plus right-click block portals are implemented; image displays and particle regions are not |
 | Audit | bounded JSON log of joins, blocks, economy and portal/sign use; no external log database |
 
 ## Migration checklist
