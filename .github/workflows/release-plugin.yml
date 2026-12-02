@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag, for example plugin-v0.1.0"
+        description: "Release tag, for example plugin-v0.2.0"
         required: true
         type: string
 
@@ -69,6 +69,8 @@ jobs:
             > This release description was drafted by an AI agent (OpenHands).
 
             Pumpkin Unified Core is a Wasm plugin for PumpkinMC. This release contains the component built for `wasm32-wasip2` against the published `pumpkin-plugin-api 0.2.1` line.
+
+            Highlights in 0.2.0: item holograms (`/hologram createitem`, `setitem`, `settext`) and `/hologram scale`, alongside text holograms, block portals, elevators, command signs and the bounded audit log.
 
             Install:
 
