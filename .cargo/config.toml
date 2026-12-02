@@ -1,6 +1,7 @@
 [build]
-target = "x86_64-unknown-linux-gnu"
+target = "wasm32-wasip2"
 
+# The parent Pumpkin checkout configures `clang` for host builds. Plugin
+# development should work on a plain toolchain too, so override it here.
 [target.x86_64-unknown-linux-gnu]
-linker = "clang"
-rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+linker = "cc"

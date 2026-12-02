@@ -1,134 +1,317 @@
-<div align="center">
+# Pumpkin Unified Core
 
-# Pumpkin
+Documentation: <https://ssit2051.github.io/pumpkin-unified-core-/>
 
-[![CI](https://github.com/Pumpkin-MC/Pumpkin/actions/workflows/rust.yml/badge.svg)](https://github.com/Pumpkin-MC/Pumpkin/actions/workflows/rust.yml)
-[![Discord](https://img.shields.io/discord/1268592337445978193.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.gg/wT8XjrjKkf)
-[![License: GPL](https://img.shields.io/badge/License-GPLv3-yellow.svg)](https://opensource.org/licenses/gpl-3-0)
+One Wasm plugin for [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) that replaces the
+EssentialsX/LuckPerms stack most Java servers install separately. It targets Pumpkin's
+stable Wasm plugin ABI and is built as a `wasm32-wasip2` component, not a native `.so`.
 
-[Website](https://pumpkinmc.org/) • [Download](https://pumpkinmc.org/download/) • [Docs](https://docs.pumpkinmc.org/) • [Discord](https://discord.gg/wT8XjrjKkf)
+The plugin currently covers the server-basics, chat/tab, staff-tools and light
+player-tracking parts of the CMI feature set. Holograms, custom portals and interactive
+blocks are deliberately out of scope for this first module; see [Roadmap](#roadmap).
 
-</div>
+## Compatibility
 
-[Pumpkin](https://pumpkinmc.org/) is a Minecraft server built entirely in Rust, offering a fast, efficient,
-and customizable experience. It prioritizes performance and player enjoyment while adhering to the core mechanics of the game.
+| Component | Supported |
+| :--- | :--- |
+| Pumpkin plugin API | `0.2.1+26.3-26.51` (published crate line, WIT `0.1`) |
+| Build target | `wasm32-wasip2`, required by the released WIT `0.1` host runtime |
+| Pumpkin server tested | `0.2.2+26.3-26.63`, with the released `0.2.1` plugin crate |
+| Pumpkin Minecraft version | 26.3 (`CURRENT_MC_VERSION`); the crate is built for the 26.3 protocol line |
+| Plugin artifact | `pumpkin_unified_core.wasm` (`wasm32-wasip2`) |
+| Host feature flag | none required; uses the stable `plugin` WIT ABI |
 
-> [!NOTE]
-> This fork also ships **Pumpkin Unified Core**, a Wasm plugin that unifies EssentialsX-style
-> commands and LuckPerms-style permissions. The plugin lives in
-> [`pumpkin-unified-core/`](./pumpkin-unified-core), with releases on the
-> [Releases page](https://github.com/SSIT2051/pumpkin-unified-core-/releases) and documentation at
-> <https://ssit2051.github.io/pumpkin-unified-core-/>.
+## Official plugin ABI notes
 
-<div align="center">
+Checked against the official documentation and repositories on 2026-11-30:
 
-![Pumpkin Chunk Loading](./assets/pumpkin-chunk-loading.webp)
+- The published API line is `pumpkin-plugin-api 0.2.1+26.3-26.51`. The current Pumpkin
+  `master` workspace is `0.2.2+26.3-26.63`. There is no `2.0` plugin API yet, and the
+  official docs still describe the API as early and subject to change.
+- The official Rust guide is
+  [Creating a new project](https://docs.pumpkinmc.org/plugin-dev/rust/creating-project):
+  `crate-type = ["cdylib"]`, the `pumpkin-plugin-api` dependency and a `plugin` metadata
+  declaration. The guide currently shows `wasm32-wasip3` because it follows the `0.2.x`
+  API line.
+- The published `0.2.1` crate uses WIT `plugin@0.1.0`, and the released Pumpkin runtime
+  for that WIT links WASI 0.2 only. This project therefore targets `wasm32-wasip2`.
+  A `wasm32-wasip3` build is rejected by the released host with
+  "Plugin API 0.1 supports WASI 0.2 only"; this was reproduced against the official
+  `0.2.2+26.3-26.60` Linux release, while the `wasm32-wasip2` build loaded.
+- The plugin is a WASI component; Pumpkin also has a native loader, but this project uses
+  the sandboxed Wasm loader. The host's `plugin-v0_2` feature and the `0.2.2` path API
+  are newer and still moving, so this plugin pins the published `0.2.1` crate and does
+  not enable that feature. Moving to the `0.2.x` WIT and `wasm32-wasip3` should be a
+  separate, tested migration.
+- Host permissions must use the plugin's namespace, so the plugin registers
+  `Pumpkin Unified Core:pumpkin.unified.*` (and namespaced `essentials.*` aliases when
+  enabled). Command permissions are prefixed by the host the same way. Group and user
+  data keeps the shorter `pumpkin.unified.*` / `essentials.*` nodes because the plugin
+  strips the host prefix before resolving them.
+- File access uses the capability names `fs.read.data` and `fs.write.data`; the plugin
+  requests only those two permissions and no network, process or environment access.
+  Host plugin settings live under `[plugins]` in `pumpkin.toml`.
 
-</div>
+Official sources:
+- <https://docs.pumpkinmc.org/plugin-dev/introduction>
+- <https://docs.pumpkinmc.org/plugin-dev/rust/creating-project>
+- <https://docs.pumpkinmc.org/config/plugins>
+- <https://github.com/Pumpkin-MC/Pumpkin>
+- <https://github.com/Pumpkin-MC/Pumpkin-Docs>
 
-> [!IMPORTANT]
-> Pumpkin is currently under heavy development.
->
-> [See what needs to be done before the 1.0.0 Release](https://github.com/Pumpkin-MC/Pumpkin/issues/449)
+## Install
 
-## Quick Start
+1. Download `pumpkin_unified_core.wasm` from
+   [Releases](https://github.com/SSIT2051/pumpkin-unified-core-/releases), or build it:
 
-Install on Linux / macOS:
+   ```bash
+   rustup target add wasm32-wasip2
+   cargo build --locked --release --target wasm32-wasip2
+   ```
 
-```sh
-curl -sSfL https://pumpkinmc.org/install.sh | sh
+2. Copy the component into the server's plugin folder:
+
+   ```bash
+   cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm /path/to/server/plugins/
+   ```
+
+3. Pre-approve the plugin's two data permissions in `pumpkin.toml`. A headless server
+   cannot answer the console prompt and skips the plugin otherwise:
+
+   ```toml
+   [plugins]
+   enabled = true
+   allow_unsigned = true
+
+   [plugins.overrides."Pumpkin Unified Core"]
+   enabled = true
+   allowed_permissions = ["fs.read.data", "fs.write.data"]
+   ```
+
+4. Start Pumpkin. The log should contain a line like:
+
+   ```text
+   Pumpkin Unified Core 0.1.0 loaded from ...
+   ```
+
+5. Edit the generated `config.toml`, `kits.toml` and `permissions.json`, then run
+   `/puc reload`. `/puc info` shows the active data path and storage settings.
+
+The plugin needs Pumpkin's file-system data permissions (`fs.read.data`,
+`fs.write.data`) so it can keep its own JSON/TOML files. It does not request network,
+environment or process permissions. The override key is the plugin metadata name,
+`Pumpkin Unified Core`, including the space.
+
+## What it does
+
+### Player basics
+
+`/spawn`, `/setspawn`, `/home`, `/sethome`, `/delhome`, `/homes`, `/warp`, `/setwarp`,
+`/delwarp`, `/warps`, `/tpa`, `/tpahere`, `/tpaccept`, `/tpdeny`, `/tptoggle`, `/back`,
+`/tp`, `/tphere`, `/tppos`, `/near`, `/kill` (`/suicide`).
+
+Homes are stored per player and warps are global locations, both with configurable
+limits, cross-world rules and cooldowns. `/back` prefers the last death location and falls back
+to the previous teleport. A warp's explicit `permission` in `warps.json` is always enforced;
+`[warps] per_warp_permissions = true` also requires `pumpkin.unified.warp.<name>` for warps
+that do not set one.
+
+### Economy
+
+`/balance` (`/bal`, `/money`), `/pay`, `/baltop`, `/eco give|take|set`.
+
+Amounts accept `100`, `1.5k`, `2m`, and similar suffixes. A configurable payment tax is
+deducted from the sender and the receiver gets the net amount. Starting balances,
+minimum/maximum balances and the currency symbol are configurable.
+
+### Kits
+
+`/kit`, `/kits`, `/createkit`, `/delkit`.
+
+Kits live in `kits.toml`, so they are easy to edit by hand. The first run includes a
+small `starter` kit; `/createkit` snapshots the first 36 inventory slots, including
+custom names, enchantments and lore. Component text
+is stored as plain text, so colours and click/hover events are not preserved. A kit
+without a `permission` entry uses the normal `pumpkin.unified.kit` check; set
+`permission` on a kit to require an extra node. Per-kit cooldowns are supported.
+
+### Player state and staff tools
+
+`/gamemode` (`/gmc`, `/gms`, `/gma`, `/gmsp`), `/fly`, `/god`, `/heal`, `/feed`,
+`/speed`, `/vanish`, `/kick`, `/ban`, `/tempban`, `/unban`, `/mute`, `/unmute`,
+`/warn`, `/warnings`.
+
+Moderation can be disabled as a group. Mutes are stored in player profiles; bans use
+Pumpkin's ban manager. Both survive restarts. Muted players can be blocked from chat,
+private messages and, if configured, most commands. Vanished players stay hidden from
+players who join later.
+
+### Chat, tab and information
+
+`/msg` (`/tell`, `/whisper`), `/reply`, `/broadcast`, `/list`, `/whois`, `/seen`,
+`/ping`, `/playtime`, `/afk`, `/motd`, `/rules`.
+
+Chat supports legacy colour codes, hex colours, blocked-word filtering, local chat
+range and a configurable format with group prefixes and suffixes.
+The tab list can show online counts, TPS, ping, playtime and the player's primary group.
+
+### Permissions
+
+`/perm group ...` and `/perm user ...` manage groups, inheritance, prefixes, suffixes and
+per-player nodes. The data model follows LuckPerms closely enough for familiar commands:
+
+```text
+/perm group create vip 10
+/perm group perm set vip pumpkin.unified.home true
+/perm group prefix vip &7[VIP]
+/perm group create admin 100
+/perm group parent add admin vip
+/perm user Steve group add admin
+/perm user Steve perm set pumpkin.unified.fly true
 ```
 
-Or grab a prebuilt binary from the [Download page](https://pumpkinmc.org/download/) (also available on [GitHub Releases](https://github.com/Pumpkin-MC/Pumpkin/releases)). See the [Quick Start guide](https://docs.pumpkinmc.org/#quick-start) and [Documentation](https://docs.pumpkinmc.org/) for setup details.
+Both the compact `/perm group perm set <group> <node> <value>` form and the
+LuckPerms-style `/perm group <group> permission set <node> <value>` form are accepted.
+Permission nodes are also mirrored to their EssentialsX/CMI aliases when
+`permissions.essentials_aliases` is enabled. A user or group node always wins over the
+node's default; otherwise the default (`ALLOW`, `DENY`, `OP1`..`OP4`) applies.
 
-## Goals
+### Automation
 
-- **Performance**: Leveraging multi-threading for maximum speed and efficiency.
-- **Compatibility**: Supports the latest Java & Bedrock Minecraft server version while adhering to vanilla game mechanics.
-- **Security**: Prioritizes security by preventing known security exploits.
-- **Flexibility**: Highly configurable, with the ability to disable unnecessary features.
-- **Extensibility**: Provides a foundation for plugin development.
+Announcements, timed commands, delayed first runs, autosave, tab refresh and AFK checks
+run on Pumpkin's scheduler. Nothing here starts its own thread. Data writes are small,
+atomic file replacements.
 
-## Features
+## Commands and permissions
 
-- [x] Configuration (toml)
-- [Tracking: Protocol](https://github.com/Pumpkin-MC/Pumpkin/issues/1401)
-  - [x] Server Status/Ping
-  - [x] Encryption
-  - [x] Packet Compression
-  - [x] Java Edition
-  - [x] Bedrock Edition (W.I.P)
-  - ...
-- [Tracking: World](https://github.com/Pumpkin-MC/Pumpkin/issues/1403)
-  - [x] Player Tab-list
-  - [x] Scoreboard
-  - [x] World Loading
-  - [x] World Time
-  - [x] World Borders
-  - [x] World Saving
-  - [x] Lighting
-  - [x] Entity Spawning
-  - [x] Bossbar
-  - [x] Chunk Loading (Vanilla, Linear, Pump)
-  - [Chunk Generation](https://github.com/Pumpkin-MC/Pumpkin/issues/36)
-  - [x] Chunk Saving (Vanilla, Linear, Pump)
-  - [Redstone](https://github.com/Pumpkin-MC/Pumpkin/issues/1402)
-  - [x] Liquid Physics
-  - ...
-- [Tracking: Player](https://github.com/Pumpkin-MC/Pumpkin/issues/1405)
-  - [x] Skins
-  - [x] Teleport
-  - [x] Movement
-  - [x] Animation
-  - [x] Inventory
-  - [Combat](https://github.com/Pumpkin-MC/Pumpkin/issues/1404)
-  - [x] Experience
-  - [x] Hunger
-  - [X] Off Hand
-  - [X] Advancements (W.I.P)
-  - [x] Eating
-  - ...
-- Entities
-  - [x] Non-Living (Minecart, Eggs...) (W.I.P)
-  - [x] Entity Effects
-  - [x] Players
-  - [x] Mobs (W.I.P)
-  - [x] Animals (W.I.P)
-  - [Entity AI](https://github.com/Pumpkin-MC/Pumpkin/issues/1406)
-  - [x] Boss (W.I.P)
-  - [x] Villagers (W.I.P)
-  - [X] Entity Saving
-- Server
-  - [Plugins](https://github.com/Pumpkin-MC/Pumpkin/issues/1407)
-  - [x] Query
-  - [x] [Minecraft Server Management Protocol (MSMP)](https://minecraft.wiki/w/Minecraft_Server_Management_Protocol)
-  - [x] Inventories
-  - [x] Particles
-  - [x] Chat
-  - [Commands](https://github.com/Pumpkin-MC/Pumpkin/issues/15)
-  - [x] Permissions
-  - [x] Translations
-- Proxy
-  - [x] [BungeeCord](https://github.com/SpigotMC/BungeeCord)
-  - [x] [BungeeGuard](https://github.com/lucko/BungeeGuard)
-  - [x] [Velocity](https://github.com/PaperMC/Velocity)
+Every command has a `pumpkin.unified.*` node. The default level is shown in
+parentheses. Full aliases are listed in `permissions.rs`; the common ones are:
 
-<!-- Check out our [Github Project](https://github.com/orgs/Pumpkin-MC/projects/3) to see current progress. -->
+| Area | Commands | Main nodes |
+| :--- | :--- | :--- |
+| Spawn | `/spawn`, `/setspawn` | `spawn` (ALLOW), `spawn.set` (OP2) |
+| Homes | `/home`, `/sethome`, `/delhome`, `/homes` | `home`, `home.set`, `home.delete`, `home.list` (ALLOW), `home.others` (OP3); per-limit `homes.<n>` nodes are registered up to `max_limit` |
+| Warps | `/warp`, `/setwarp`, `/delwarp`, `/warps` | `warp`, `warp.list` (ALLOW), `warp.set`, `warp.delete` (OP2) |
+| Teleport | `/tpa`, `/tpahere`, `/tpaccept`, `/tpdeny`, `/tptoggle`, `/back`, `/tp`, `/tphere`, `/tppos`, `/near`, `/kill` | `tpa`, `tpahere`, `tpaccept`, `tpdeny`, `tptoggle`, `back`, `near` (ALLOW); `tp`, `tphere`, `tppos`, `kill` (OP2); `tp.others`, `kill.others` (OP3) |
+| Economy | `/balance`, `/pay`, `/baltop`, `/eco` | `economy.balance`, `economy.pay`, `economy.baltop` (ALLOW), `economy.admin` (OP3) |
+| Kits | `/kit`, `/kits`, `/createkit`, `/delkit` | `kit` (ALLOW), `kit.admin` (OP2) |
+| Player state | `/gamemode`, `/fly`, `/god`, `/heal`, `/feed`, `/speed`, `/vanish` | `gamemode` (OP2), `gamemode.others` (OP3), `fly`/`god`/`heal`/`feed`/`speed` (OP2), `*.others`, `vanish` (OP2) |
+| Moderation | `/kick`, `/ban`, `/tempban`, `/unban`, `/mute`, `/unmute`, `/warn`, `/warnings` | `kick`/`ban`/`unban` (OP3), `mute`/`warn` (OP2), `warnings` (ALLOW), `warnings.others` (OP2) |
+| Chat | `/msg`, `/reply`, `/broadcast`, `/whois`, `/seen` | `msg`, `ping`, `seen`, `playtime`, `afk`, `motd`, `rules` (ALLOW), `broadcast` (OP2), `whois` (OP2), `whois.ip` (OP2) |
+| Admin | `/puc info`, `/puc reload`, `/puc help`, `/perm ...` | `info` (ALLOW), `admin` (OP4) |
+| Protection | build events | `build` (ALLOW) |
+| Chat extras | colour and filtering | `chat.color`, `chat.bypass` (OP2) |
 
-## Contributions
+`/puc` also answers to `/pumpkinunified`, `/unified` and `/cmi` for muscle memory.
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md)
+The official Pumpkin plugin docs are at <https://docs.pumpkinmc.org/plugin-dev/introduction>.
+They describe the `0.2.x` API line and show `wasm32-wasip3`. This project pins the
+published `0.2.1` crate and the stable `plugin@0.1.0` WIT, whose host runtime is WASI
+0.2, so it builds for `wasm32-wasip2` and also runs on hosts that have not enabled the
+experimental `plugin-v0_2` feature.
 
-## Communication
+## Configuration
 
-Consider joining [our Discord server](https://discord.gg/wT8XjrjKkf) to stay up-to-date on events, updates, and connect with other members.
+The first run writes a commented `config.toml`. The important sections are:
 
-## Funding
+- `[general]`: prefix, join/leave messages, `/back` behaviour, MOTD and rules text.
+- `[storage]`: autosave interval and IP-history length.
+- `[homes]`, `[warps]`, `[tpa]`: limits, cooldowns, cross-world rules and timeouts.
+- `[economy]`: starting balance, min/max balance, pay tax, currency symbol.
+- `[kits]`: default cooldown.
+- `[moderation]`: enable moderation, keep-inventory-on-death, mute behaviour, warning
+  expiry and ban broadcasts.
+- `[chat]`: enable/format chat, local range, blocked words and message length.
+- `[tab]`: enable the tab list and choose which placeholders to show.
+- `[scheduler]`: announcements and timed commands.
+- `[afk]`: timeout, kick-after and broadcast behaviour.
+- `[permissions]`: group-data overrides and EssentialsX/CMI alias registration.
 
-If you want to fund me and help the project, check out the [Donation Page](https://pumpkinmc.org/donate/).
+On the host side, set `[plugins] max_memory_mb` and `hot_reload = false` for production
+servers. Hot reload is supported by the plugin's join/leave and unload cleanup. Use
+`/puc reload` after editing plugin data; it also re-registers scheduled tasks.
 
-## License & Attribution
+`/puc reload` reloads config, permissions, warps, kits and spawn, then cancels and
+re-registers the tab, AFK, announcement, timed-command and autosave tasks from the new
+configuration. New commands and changed intervals take effect without a restart.
+Changing `permissions.essentials_aliases` still needs a restart because host
+registrations cannot be removed at runtime. Player profiles are saved atomically after
+every mutation and again on autosave/unload.
 
-* **Pumpkin Server**: Licensed under the [GNU General Public License v3.0 (GPLv3)](LICENSE).
-* **Plugin API (`pumpkin-plugin-api` & `pumpkin-plugin-wit`)**: Dual-licensed under [MIT](crates/pumpkin-plugin-api/LICENSE-MIT) OR [Apache-2.0](crates/pumpkin-plugin-api/LICENSE-APACHE) for maximum flexibility when writing plugins.
-* **Third-Party Assets & Data**: Bedrock mappings, protocol conversion data, and Minecraft assets are subject to their respective licenses and attribution terms. See [assets/NOTICE.md](assets/NOTICE.md) for full details.
+## Data files
+
+All files are plain JSON/TOML and are safe to back up or edit while the server is
+stopped:
+
+```text
+config.toml
+kits.toml
+permissions.json
+warps.json
+spawn.json
+players/<uuid>.json
+```
+
+`players/<uuid>.json` holds balance, homes, kit cooldowns, warnings, mute state, IP
+history, first/last join and playtime. Bans use Pumpkin's ban manager, not the plugin data
+folder. Missing fields fall back to defaults, so newer builds can add fields without
+breaking old profiles.
+
+The exact folder is the one printed by the plugin at startup and by `/puc info`. Current
+Pumpkin host builds expose it as the plugin's WASI `data` preopen.
+
+## Migrating from EssentialsX/CMI
+
+- Command names and the most common aliases are the same. `/cmi` shows the unified
+  plugin info and points to `/puc help`.
+- Enable `permissions.essentials_aliases` to register `essentials.*` and `cmi.command.*`
+  aliases next to the canonical `pumpkin.unified.*` nodes.
+- Import homes, warps and balances by converting them into the JSON shapes above while
+  the server is stopped. There is no one-shot importer yet; the formats are intentionally
+  simple so a script can do it.
+- LuckPerms users can recreate groups and nodes with `/perm` or by editing
+  `permissions.json`. Contexts and tracks are not implemented yet; parent inheritance,
+  weights, prefixes/suffixes and per-user nodes are.
+
+## Roadmap
+
+The CMI feature split has eight parts. This module covers 1, 3, 5, 7 and a light version
+of 8. The remaining parts need host APIs that are still settling, so they are tracked
+separately instead of being half-implemented here:
+
+- 2. Holograms (text/item/image displays and per-player visibility).
+- 4. Custom portals (block/particle portals that run commands or teleport).
+- 6. Interactive blocks (elevators, command signs, armour-stand poses).
+- Deeper player tracking (block/item audit log, IP history UI, exports).
+- LuckPerms contexts, tracks and bulk import/export.
+
+## Development
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
+cargo test --workspace --target x86_64-unknown-linux-gnu
+cargo build --locked --release --target wasm32-wasip2
+```
+
+CI runs the same checks in `.github/workflows/build-wasm.yml` and uploads the Wasm
+artifact. The repository does not automate deployment; copy the artifact to the server's
+`plugins/` folder yourself.
+
+`crates/puc-core` is pure logic with no Pumpkin dependency, so its tests run on the host.
+`crates/pumpkin-unified-core` is the thin Wasm layer: command registration, event
+handlers, text conversion and persistence. Keep gameplay work in the synchronous tick
+and use Pumpkin's scheduler rather than background threads.
+
+### Manual smoke test
+
+1. Start a scratch Pumpkin server with the component in `plugins/`.
+2. Run `/puc info`, `/kit starter`, `/sethome`, `/home`, `/pay`, `/perm group default
+   permission set pumpkin.unified.home true`, then `/puc reload`.
+3. Join with a second client and check `/tpa`, `/msg`, `/vanish` and that a banned or
+   muted player is handled correctly.
+4. Stop the server and confirm the JSON/TOML files were written.
+
+## License
+
+GPL-3.0, matching Pumpkin.
