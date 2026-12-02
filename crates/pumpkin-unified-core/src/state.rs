@@ -1018,6 +1018,23 @@ fn normalize_holograms(holograms: BTreeMap<String, Hologram>) -> BTreeMap<String
         for line in &mut hologram.lines {
             truncate_chars(line, 256);
         }
+        if let Some(item) = &mut hologram.item {
+            let trimmed = item.trim().to_string();
+            if !puc_core::model::valid_resource_id(&trimmed) {
+                tracing::warn!("holograms.json: hologram '{name}' has an invalid item id");
+                continue;
+            }
+            *item = if trimmed.contains(':') {
+                trimmed
+            } else {
+                format!("minecraft:{trimmed}")
+            };
+        }
+        hologram.scale = if hologram.scale.is_finite() {
+            hologram.scale.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
         truncate_chars(&mut hologram.created_by, 64);
         if let Some(uuid) = &mut hologram.entity_uuid {
             truncate_chars(uuid, 64);
@@ -1274,9 +1291,11 @@ pub const DEFAULT_KITS: &str = include_str!("../../../kits.default.toml");
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_KITS, normalize_kits, normalize_permissions, normalize_warps};
+    use super::{
+        DEFAULT_KITS, normalize_holograms, normalize_kits, normalize_permissions, normalize_warps,
+    };
     use puc_core::{
-        model::{Kit, KitItem, KitsFile, Warp},
+        model::{Hologram, Kit, KitItem, KitsFile, Warp},
         permissions::{Group, PermissionData, UserEntry},
     };
     use std::collections::BTreeMap;
@@ -1360,5 +1379,39 @@ mod tests {
         };
         let kits = normalize_kits(kits);
         assert_eq!(kits.kits["starter"].items[0].count, 1);
+    }
+
+    #[test]
+    fn normalizes_hologram_items_and_drops_invalid_ones() {
+        let holograms = BTreeMap::from([
+            (
+                "TEXT".to_string(),
+                Hologram {
+                    lines: vec!["Hello".to_string()],
+                    ..Hologram::default()
+                },
+            ),
+            (
+                "ITEM".to_string(),
+                Hologram {
+                    item: Some("diamond".to_string()),
+                    ..Hologram::default()
+                },
+            ),
+            (
+                "BAD".to_string(),
+                Hologram {
+                    item: Some("two words".to_string()),
+                    ..Hologram::default()
+                },
+            ),
+        ]);
+        let normalized = normalize_holograms(holograms);
+        assert_eq!(normalized["text"].item, None);
+        assert_eq!(
+            normalized["item"].item.as_deref(),
+            Some("minecraft:diamond")
+        );
+        assert!(!normalized.contains_key("bad"));
     }
 }

@@ -1,8 +1,10 @@
-//! Persistent text-display holograms.
+//! Persistent text and item display holograms.
 
 use pumpkin_plugin_api::{
-    EntityType, Server,
-    display::{BillboardMode, EntityDisplayExt},
+    EntityType, ItemStack, Server,
+    display::{
+        BillboardMode, DisplayEntityExt, EntityDisplayExt, ItemDisplayEntityExt, ItemDisplayMode,
+    },
 };
 
 use crate::{
@@ -52,14 +54,28 @@ pub fn spawn(
     let world = server
         .get_world_by_name(&hologram.location.world)
         .ok_or_else(|| format!("world '{}' is not loaded", hologram.location.world))?;
-    let entity = world.spawn_entity(
-        EntityType::TextDisplay,
-        (
-            hologram.location.x,
-            hologram.location.y,
-            hologram.location.z,
-        ),
+    let position = (
+        hologram.location.x,
+        hologram.location.y,
+        hologram.location.z,
     );
+    if let Some(item) = &hologram.item {
+        let entity = world.spawn_entity(EntityType::ItemDisplay, position);
+        let Some(display) = entity.as_item_display() else {
+            entity.remove();
+            return Err("the host did not create an item display entity".to_string());
+        };
+        display.set_item_stack(Some(ItemStack::new(item, 1)));
+        display.set_item_display_mode(ItemDisplayMode::Ground);
+        let base = display.get_display();
+        base.set_billboard(BillboardMode::Center);
+        base.set_view_range(48.0);
+        let scale = hologram.scale.clamp(0.25, 4.0);
+        base.set_scale(scale, scale, scale);
+        return Ok(entity.get_uuid().to_string());
+    }
+
+    let entity = world.spawn_entity(EntityType::TextDisplay, position);
     let Some(display) = entity.as_text_display() else {
         entity.remove();
         return Err("the host did not create a text display entity".to_string());
@@ -73,6 +89,8 @@ pub fn spawn(
     let base = display.get_display();
     base.set_billboard(BillboardMode::Center);
     base.set_view_range(48.0);
+    let scale = hologram.scale.clamp(0.25, 4.0);
+    base.set_scale(scale, scale, scale);
     Ok(entity.get_uuid().to_string())
 }
 

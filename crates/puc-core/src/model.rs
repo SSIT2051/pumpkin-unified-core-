@@ -172,22 +172,46 @@ pub struct KitsFile {
     pub kits: BTreeMap<String, Kit>,
 }
 
-/// A persistent floating text display.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+/// A persistent floating text or item display.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Hologram {
     /// Display name, also the key.
     pub name: String,
-    /// Where the text display is anchored.
+    /// Where the display is anchored.
     pub location: Location,
-    /// Lines rendered top to bottom.
+    /// Lines rendered top to bottom. Empty for item displays.
     pub lines: Vec<String>,
+    /// Item shown by an item display. `None` means a text display.
+    pub item: Option<String>,
+    /// Uniform display scale. Text and item displays use the same range.
+    #[serde(default = "default_hologram_scale")]
+    pub scale: f32,
     /// Who created it.
     pub created_by: String,
     /// Unix time when it was created.
     pub created_at: i64,
-    /// UUID of the host text-display entity, when one has been spawned.
+    /// UUID of the host display entity, when one has been spawned.
     pub entity_uuid: Option<String>,
+}
+
+impl Default for Hologram {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            location: Location::default(),
+            lines: Vec::new(),
+            item: None,
+            scale: default_hologram_scale(),
+            created_by: String::new(),
+            created_at: 0,
+            entity_uuid: None,
+        }
+    }
+}
+
+fn default_hologram_scale() -> f32 {
+    1.0
 }
 
 /// The on-disk hologram table.
@@ -610,5 +634,16 @@ mod tests {
         assert!(location.is_valid());
         location.x = f64::NAN;
         assert!(!location.is_valid());
+    }
+
+    #[test]
+    fn legacy_text_hologram_without_item_still_loads() {
+        let hologram: Hologram = serde_json::from_str(
+            r#"{"name":"welcome","location":{"world":"minecraft:overworld","x":0,"y":64,"z":0},"lines":["Hello"]}"#,
+        )
+        .unwrap();
+        assert_eq!(hologram.item, None);
+        assert_eq!(hologram.scale, 1.0);
+        assert_eq!(hologram.lines, vec!["Hello"]);
     }
 }
