@@ -12,6 +12,14 @@
 
 [Pumpkin](https://pumpkinmc.org/) is a Minecraft server built entirely in Rust, offering a fast, efficient,
 and customizable experience. It prioritizes performance and player enjoyment while adhering to the core mechanics of the game.
+
+> [!NOTE]
+> This fork also ships **Pumpkin Unified Core**, a Wasm plugin that unifies EssentialsX-style
+> commands and LuckPerms-style permissions. The plugin lives in
+> [`pumpkin-unified-core/`](./pumpkin-unified-core), with releases on the
+> [Releases page](https://github.com/SSIT2051/pumpkin-unified-core-/releases) and documentation at
+> <https://ssit2051.github.io/pumpkin-unified-core-/>.
+
 <div align="center">
 
 ![Pumpkin Chunk Loading](./assets/pumpkin-chunk-loading.webp)
