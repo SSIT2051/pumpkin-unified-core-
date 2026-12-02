@@ -26,9 +26,12 @@ crate only converts Pumpkin events, commands and player APIs into those rules.
 | Chat and tab | `/msg`, `/reply`, `/broadcast`, `/list`, `/whois`; chat format; tab header/footer | EssentialsX Chat + TAB |
 | Permissions | `/perm group ...`, `/perm user ...` | LuckPerms-style groups and nodes |
 | Automation | announcements, timed commands, AFK checks, autosave | CommandTimer basics |
+| Holograms | `/hologram create`, add/set/remove lines, move, delete | DecentHolograms (text only) |
+| Portals | `/portal create`, link, permission, delete | AdvancedPortals (block triggers) |
+| Interactive | elevators, command signs, `/audit` | Elevator + CommandTimer audit |
 
-Holograms, custom portals, interactive-block elevators/signs and a deep audit log are **not**
-implemented. They need host APIs that are still settling. See [Roadmap](/docs/development/roadmap).
+Item/image holograms, particle portals, armour-stand poses, offline inventory editing and a
+deep item audit are still partial or deferred. See [Roadmap](/docs/development/roadmap).
 
 ## Compatibility
 
@@ -36,7 +39,7 @@ implemented. They need host APIs that are still settling. See [Roadmap](/docs/de
 | --- | --- |
 | Pumpkin plugin API | `pumpkin-plugin-api 0.2.1` (WIT `0.1.0`) |
 | Build target | `wasm32-wasip2` |
-| Tested Pumpkin release | `0.2.2+26.3-26.63` |
+| Tested Pumpkin release | `0.2.2+26.3-26.60` |
 | Minecraft protocol line | 26.3 / Java protocol 777 |
 | Plugin artifact | `pumpkin_unified_core.wasm` |
 | Host feature flag | none; uses the stable `plugin` WIT ABI |

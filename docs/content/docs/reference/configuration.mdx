@@ -130,6 +130,35 @@ essentials_aliases = true
 # Cancel block break and place for players without build_permission.
 enabled = false
 build_permission = "pumpkin.unified.build"
+
+[holograms]
+enabled = true
+max_lines = 16
+max_holograms = 100
+line_width = 200
+see_through = false
+shadow = true
+
+[portals]
+enabled = true
+max_portals = 200
+cooldown_seconds = 3
+
+[interactive]
+enabled = true
+elevator_block = "minecraft:emerald_block"
+elevator_max_distance = 64
+command_signs = true
+command_sign_prefix = "[puc]"
+command_sign_cooldown_seconds = 1
+
+[audit]
+enabled = true
+max_entries = 5000
+log_blocks = true
+log_commands = false
+log_joins = true
+log_economy = true
 ```
 
 ## Section notes
@@ -228,13 +257,36 @@ When `enabled`, block break and place events are cancelled for players without
 `build_permission`. Set a custom node here if you want a different bypass. This is a coarse
 protection check, not a full region system.
 
+### `[holograms]`
+
+`max_lines` caps each display, `max_holograms` caps the store and `line_width` controls wrapping.
+`see_through` and `shadow` apply to every text display. Holograms are respawned on startup and
+`/puc reload`.
+
+### `[portals]`
+
+`max_portals` caps the store. `cooldown_seconds` is the per-player delay between portal uses.
+Portals are right-click block triggers and store their destination; they are not region volumes.
+
+### `[interactive]`
+
+`elevator_block` accepts a namespaced block ID. `elevator_max_distance` bounds the vertical scan.
+`command_sign_prefix` is matched against the sign's first line; `command_sign_cooldown_seconds`
+limits repeat use. Set `command_signs = false` to disable command signs without disabling
+elevators.
+
+### `[audit]`
+
+`max_entries` is the retained record count. `log_blocks`, `log_joins`, `log_economy` and
+`log_commands` select event groups. The log is saved on autosave, reload and shutdown.
+
 ## Reloading
 
 ```text
 /puc reload
 ```
 
-reloads the config, permissions, warps, kits and spawn data in one operation. It re-registers dynamic
+reloads the config, permissions, warps, kits, spawn, holograms, portals and audit data in one operation. It re-registers dynamic
 warp/kit/home-limit permission nodes, restarts scheduler and tab tasks, and clears stale runtime
 state where needed. If a file fails to parse, the previous in-memory version is kept and the error is
 logged and reported to the sender. Permission-only changes can use `/perm reload`.

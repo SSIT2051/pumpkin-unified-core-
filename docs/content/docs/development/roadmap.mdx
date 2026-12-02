@@ -17,34 +17,33 @@ the parts that map cleanly to the stable Pumpkin `0.2.1` WIT.
 | Staff tools / moderation | Partial | vanish, kick, ban, tempban, mute, warnings; no invsee, jail or socialspy |
 | Permissions | Implemented | groups, users, weights, parents, prefixes, wildcards; no contexts/tracks |
 | Scheduler | Partial | announcements and arbitrary console tasks; no cron syntax or per-task permissions |
-| Player tracker | Partial | playtime, first join, last seen, IP history, warnings; no block/item audit log |
-| Holograms | Not implemented | needs stable display-entity APIs and per-viewer visibility |
-| Portals | Not implemented | needs block/region events and safe cross-world teleport rules |
-| Interactive blocks | Not implemented | needs block-use events, sign editing and armour-stand pose APIs |
+| Player tracker | Partial | playtime, first join, last seen, IP history, warnings and a bounded audit log |
+| Holograms | Partial | text displays, persistence, reload; no item/image or per-player visibility |
+| Portals | Partial | right-click block portals to a stored location or warp; no particle regions |
+| Interactive blocks | Partial | elevators and command signs; no armour-stand pose editor |
 
-## Why these are deferred
+## Why some parts are still partial
 
 These are not missing because the code is unfinished; they are missing because implementing them
 against an early API would create behavior that breaks on the next host release.
 
-- **Holograms** need a persistent display entity, text component and per-player visibility model.
-  Without those, a "hologram" would have to be faked with chat or item entities, which is not
-  compatible with CMI or DecentHolograms.
-- **Portals** need reliable block break/place/use events, entity movement checks and a destination
-  model. A partial implementation would silently teleport players in the wrong dimension.
-- **Interactive blocks** need block-use cancellation, command-sign editing and armour-stand pose
-  data. The host's current event surface is not enough for the full feature.
+- **Item and image holograms** need item and block display entities plus per-player visibility.
+  Text displays are stable and implemented.
+- **Particle portals and region portals** need particle tick hooks and movement checks. The current
+  implementation uses right-click block triggers, which the stable event surface supports.
+- **Armour-stand pose editing** needs entity pose data and inventory UI. Command signs and
+  elevators use the existing block-use event instead.
 - **Invsee and offline inventory editing** need careful inventory ownership and save semantics. A
   wrong implementation can duplicate or delete items.
-- **Full audit logging** needs a bounded append-only store and event coverage for blocks, items and
-  commands. The current profile files are not the right place for that volume.
+- **Full audit logging** covers the event surface the host exposes. Item-level logging and exports
+  need a dedicated store.
 
 ## Near-term work
 
 1. Keep the `0.2.1` line green on the released host and test each new Pumpkin release explicitly.
 2. Improve the real-client checklist and record the tested release in the README.
 3. Add a small, tested import path for the flat data formats (not a guessed NBT converter).
-4. Revisit holograms/portals only when the host exposes the required operations.
+4. Add item/image holograms and per-player visibility when the host exposes them.
 5. Keep the command/permission catalog generated from source so docs cannot drift.
 
 ## Longer-term migration

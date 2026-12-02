@@ -18,6 +18,9 @@ are local to one server process; do not point two Pumpkin instances at the same 
 ├── permissions.json
 ├── warps.json
 ├── spawn.json
+├── holograms.json
+├── portals.json
+├── audit.json
 └── players/
     └── <uuid>.json
 ```
@@ -135,6 +138,90 @@ is exceeded. An explicit `permission` is optional; when set it is enforced on to
 
 This is the plugin spawn used by `/spawn`; it is not Pumpkin's world spawn.
 
+## `holograms.json`
+
+```json
+{
+  "holograms": {
+    "spawn": {
+      "name": "spawn",
+      "location": {
+        "world": "minecraft:overworld",
+        "x": 0.5,
+        "y": 72.2,
+        "z": 0.5,
+        "yaw": 0.0,
+        "pitch": 0.0
+      },
+      "lines": ["Welcome to the server"],
+      "created_by": "Steve",
+      "created_at": 1760000000,
+      "entity_uuid": null
+    }
+  }
+}
+```
+
+`entity_uuid` is written by the plugin after it spawns the display. On startup and reload the old
+entity is removed if it still exists, then a new one is spawned and the field is updated. Do not
+edit `entity_uuid` by hand.
+
+## `portals.json`
+
+```json
+{
+  "portals": {
+    "gate": {
+      "name": "gate",
+      "location": {
+        "world": "minecraft:overworld",
+        "x": 10.0,
+        "y": 65.0,
+        "z": 10.0,
+        "yaw": 0.0,
+        "pitch": 0.0
+      },
+      "destination": {
+        "world": "minecraft:overworld",
+        "x": 0.5,
+        "y": 70.0,
+        "z": 0.5,
+        "yaw": 0.0,
+        "pitch": 0.0
+      },
+      "permission": null,
+      "created_by": "Steve",
+      "created_at": 1760000000
+    }
+  }
+}
+```
+
+`location` is the trigger block; `destination` is a copy of the warp location at creation time.
+
+## `audit.json`
+
+```json
+{
+  "entries": [
+    {
+      "at": 1760000000,
+      "kind": "block_break",
+      "actor": "Steve",
+      "actor_uuid": "00000000-0000-0000-0000-000000000000",
+      "detail": "minecraft:stone",
+      "world": "minecraft:overworld",
+      "x": 10.0,
+      "y": 64.0,
+      "z": 10.0
+    }
+  ]
+}
+```
+
+New entries are appended at the end and the oldest are dropped when `audit.max_entries` is
+exceeded. The command shows the newest first.
+
 ## `players/<uuid>.json`
 
 ```json
@@ -192,6 +279,10 @@ worlds before expecting those teleports to work.
 | --- | --- |
 | Store file size | 8 MiB |
 | Warps | 1,000 |
+| Holograms | `holograms.max_holograms` (up to 1,000) |
+| Hologram lines | `holograms.max_lines` (up to 64) |
+| Portals | `portals.max_portals` (up to 1,000) |
+| Audit entries | `audit.max_entries` (up to 100,000) |
 | Kits | 200 |
 | Kit cooldown | 7 days |
 | Kit item count | 1-64 |

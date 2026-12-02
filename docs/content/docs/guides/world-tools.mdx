@@ -1,0 +1,105 @@
+---
+title: Holograms, portals and interactive blocks
+description: Set up text holograms, right-click portals, elevators and command signs.
+---
+
+# Holograms, portals and interactive blocks
+
+These tools replace the DecentHolograms, AdvancedPortals and Elevator plugins most CMI
+servers install alongside the core admin commands. All three read their settings from
+`config.toml` and store data in the plugin's data folder.
+
+## Text holograms
+
+Create a hologram above your current position:
+
+```text
+/hologram create spawn Welcome to the server
+/hologram addline spawn Use /kit starter to begin.
+/hologram addline spawn &7Read /rules before you play.
+```
+
+`/hologram setline <name> <line> <text>` replaces one line, `/hologram removeline
+<name> <line>` removes it, and `/hologram movehere <name>` moves the whole display above
+you. Lines use the same `&` colour codes as chat.
+
+Holograms are written to `holograms.json` after every change. The plugin removes and
+respawns its own display entities on startup, unload and `/puc reload`, so the stored
+entity IDs never point at another plugin's entities.
+
+Limits and rendering options live in `[holograms]`:
+
+```toml
+[holograms]
+enabled = true
+max_lines = 16
+max_holograms = 100
+line_width = 200
+see_through = false
+shadow = true
+```
+
+Only text displays are implemented. Item and image displays, line spacing and per-player
+visibility need host APIs that are not stable yet.
+
+## Portals
+
+Look at the block that should trigger the portal and run:
+
+```text
+/portal create gate spawn
+```
+
+The command stores the clicked block's position and the destination of the `spawn` warp.
+Right-clicking that block teleports the player. `/portal link gate shop` changes the
+destination later, and `/portal permission gate pumpkin.unified.portal.gate` gates it
+behind a node. `/portal delete gate` removes it.
+
+A portal keeps a copy of the destination location, so deleting the warp does not break an
+existing portal. `/portal list` shows the block, destination and permission for every
+portal. `[portals] cooldown_seconds` limits how often one player can use portals, and
+`max_portals` bounds the file.
+
+## Elevators
+
+Right-click the configured block to move to the next matching block above you;
+sneak-right-click to move down. The scan stops at `elevator_max_distance` blocks and at
+the world's build limits.
+
+```toml
+[interactive]
+elevator_block = "minecraft:emerald_block"
+elevator_max_distance = 64
+```
+
+## Command signs
+
+Place a sign whose first line starts with `command_sign_prefix` (default `[puc]`) and put
+one command on each following line:
+
+```text
+[puc]
+/spawn
+```
+
+The player needs `pumpkin.unified.sign.use`, and each executed command still runs with
+that player's permissions. `{player}` and `{uuid}` are replaced before execution.
+Command signs are rate-limited by `command_sign_cooldown_seconds` and can be disabled
+with `command_signs = false`.
+
+## Audit log
+
+`/audit [page]` shows the newest entries first. The log records joins, leaves, block
+changes, economy changes, portal use and command-sign use, subject to `[audit]`:
+
+```toml
+[audit]
+enabled = true
+max_entries = 5000
+log_blocks = true
+log_joins = true
+log_economy = true
+```
+
+The log is a bounded JSON file, saved on autosave, `/puc reload` and shutdown. It is a
+staff convenience, not a replacement for an external block-logging database.

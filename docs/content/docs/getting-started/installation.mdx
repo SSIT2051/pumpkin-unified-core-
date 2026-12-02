@@ -9,7 +9,7 @@ description: Build, install and verify Pumpkin Unified Core on a Pumpkin server.
 
 | Requirement | Details |
 | --- | --- |
-| Pumpkin server | `0.2.2+26.3-26.63` tested; use a release that supports WIT `plugin@0.1.0` |
+| Pumpkin server | `0.2.2+26.3-26.60` tested; use a release that supports WIT `plugin@0.1.0` |
 | Plugin artifact | `pumpkin_unified_core.wasm`, built for `wasm32-wasip2` |
 | Rust build toolchain | Rust `1.88` or newer; `rustup target add wasm32-wasip2` |
 | Server folder | A normal Pumpkin install with a writable `plugins/` directory |
@@ -33,7 +33,6 @@ Use the release matching the Pumpkin API line in the table above. Releases built
 From the repository root:
 
 ```bash
-cd pumpkin-unified-core
 rustup target add wasm32-wasip2
 cargo build --locked --release --target wasm32-wasip2
 ```
@@ -41,7 +40,7 @@ cargo build --locked --release --target wasm32-wasip2
 The artifact is:
 
 ```text
-pumpkin-unified-core/target/wasm32-wasip2/release/pumpkin_unified_core.wasm
+target/wasm32-wasip2/release/pumpkin_unified_core.wasm
 ```
 
 Use a debug build (`cargo build --target wasm32-wasip2`) while working on the plugin. The release

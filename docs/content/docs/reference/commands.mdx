@@ -113,6 +113,32 @@ Aliases for the root: `/pumpkinunified`, `/unified`, `/cmi`.
 | `/motd` | Show the MOTD | `pumpkin.unified.motd` |
 | `/rules` | Show the rules | `pumpkin.unified.rules` |
 
+## Holograms and portals
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/hologram create` | `/hologram create <name> <text>` | `pumpkin.unified.hologram.admin` |
+| `/hologram addline` | `/hologram addline <name> <text>` | `pumpkin.unified.hologram.admin` |
+| `/hologram setline` | `/hologram setline <name> <line> <text>` | `pumpkin.unified.hologram.admin` |
+| `/hologram removeline` | `/hologram removeline <name> <line>` | `pumpkin.unified.hologram.admin` |
+| `/hologram movehere` | Move a hologram above you | `pumpkin.unified.hologram.admin` |
+| `/hologram delete` | `/hologram delete <name>` | `pumpkin.unified.hologram.admin` |
+| `/hologram list` | List holograms | `pumpkin.unified.hologram.admin` |
+| `/portal create` | `/portal create <name> <warp>` while looking at a block | `pumpkin.unified.portal.admin` |
+| `/portal link` | `/portal link <name> <warp>` | `pumpkin.unified.portal.admin` |
+| `/portal permission` | `/portal permission <name> <node>` or `none` | `pumpkin.unified.portal.admin` |
+| `/portal delete` | `/portal delete <name>` | `pumpkin.unified.portal.admin` |
+| `/portal list` | List portals | `pumpkin.unified.portal.admin` |
+| right-click portal | Teleport through a portal block | `pumpkin.unified.portal.use` plus a portal's explicit node |
+| right-click elevator | Move up; sneak-right-click moves down | `pumpkin.unified.elevator` |
+| right-click command sign | Run lines starting with the configured prefix | `pumpkin.unified.sign.use` |
+
+## Audit
+
+| Command | Usage | Permission |
+| --- | --- | --- |
+| `/audit` | `/audit [page]` | `pumpkin.unified.audit` |
+
 ## Permissions
 
 | Command | Usage | Permission |
@@ -126,8 +152,9 @@ Aliases: `/perms`, `/permissions`, `/lp`.
 
 ## Console-only notes
 
-- Player-only commands such as `/balance`, `/home`, `/kit`, `/sethome` and `/pay` fail cleanly from
-  console with `Only players can use this command.`
-- `/eco`, `/perm`, `/puc reload`, `/ban`, `/unban` and `/broadcast` work from console.
+- Player-only commands such as `/balance`, `/home`, `/kit`, `/sethome`, `/pay`, `/hologram create`
+  and `/portal create` fail cleanly from console with `Only players can use this command.`
+- `/eco`, `/perm`, `/puc reload`, `/ban`, `/unban`, `/broadcast`, `/hologram list`,
+  `/portal list` and `/audit` work from console.
 - Command names are case-insensitive. Arguments shown as `[name]` are optional; `<name>` is
   required.
