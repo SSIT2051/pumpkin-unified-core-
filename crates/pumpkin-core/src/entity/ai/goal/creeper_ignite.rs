@@ -3,6 +3,8 @@ use std::sync::atomic::Ordering;
 
 use super::{Controls, Goal};
 
+use pumpkin_data::game_event::GameEvent;
+
 use crate::entity::EntityBase;
 use crate::entity::mob::Mob;
 use crate::entity::mob::creeper::CreeperEntity;
@@ -85,11 +87,7 @@ impl Goal for CreeperIgniteGoal {
             let entity = &creeper.mob_entity.living_entity.entity;
             let world = entity.world.load();
             let pos = entity.pos.load();
-            world.play_game_event(
-                crate::world::GameEvent::PrimeFuse,
-                pos.into(),
-                Some(entity),
-            );
+            world.emit_game_event(GameEvent::PrimeFuse.name(), pos);
             creeper.set_fuse_speed(1);
         }
     }

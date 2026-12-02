@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{
     entity::EntityType,
@@ -11,7 +12,6 @@ use pumpkin_data::{
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use rand::Rng;
 
 use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::{
@@ -19,8 +19,8 @@ use crate::entity::{
     ai::behavior::fleeing::{self, Flee},
     ai::goal::{
         creeper_ignite::CreeperIgniteGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, revenge::RevengeGoal,
-        swim::SwimGoal, water_avoiding_random_stroll::WaterAvoidingRandomStrollGoal,
+        look_at_entity::LookAtEntityGoal, revenge::RevengeGoal, swim::SwimGoal,
+        wander_around::WanderAroundGoal,
     },
     ai::target_match::TargetMatch,
     mob::{Mob, MobEntity},
@@ -77,7 +77,7 @@ impl CreeperEntity {
                 Box::new(CreeperIgniteGoal::new(Arc::downgrade(&mob_arc))),
             );
             fleeing::apply(goal_selector, CREEPER_FLEES);
-            goal_selector.add_goal(5, Box::new(WaterAvoidingRandomStrollGoal::new(0.8)));
+            goal_selector.add_goal(5, Box::new(WanderAroundGoal::water_avoiding(0.8)));
 
             goal_selector.add_goal(
                 6,
@@ -115,15 +115,19 @@ impl CreeperEntity {
 
         // Spawn lingering cloud for charged creeper
         if charged {
-            let area_effect_cloud = crate::entity::area_effect_cloud::AreaEffectCloudEntity::new(
-                &world,
-                pos,
-                Some(entity),
-                2.5,  // radius
-                300,  // duration
-                10,   // wait_time
+            let cloud_entity = Entity::new(Arc::clone(&world), pos, &EntityType::AREA_EFFECT_CLOUD);
+            let area_effect_cloud = crate::entity::area_effect_cloud::AreaEffectCloudEntity::create(
+                cloud_entity,
+                ItemStack::new(0, &Item::GLASS_BOTTLE),
+                Vec::new(),
+                300,
+                2.5,
+                10,
+                10,
+                0.0,
+                0,
             );
-            world.add_entity(Arc::new(area_effect_cloud));
+            world.spawn_entity(area_effect_cloud);
         }
 
         self.mob_entity
@@ -180,7 +184,10 @@ impl Mob for CreeperEntity {
                 .living_entity
                 .cause_fall_damage(caller, fall_distance, damage_modifier);
         let max_swell = self.fuse_time.load(Ordering::Relaxed).saturating_sub(5);
-        let swell = self.current_fuse_time.load(Ordering::Relaxed).saturating_add((fall_distance * 1.5) as i32);
+        let swell = self
+            .current_fuse_time
+            .load(Ordering::Relaxed)
+            .saturating_add((fall_distance * 1.5) as i32);
         self.current_fuse_time
             .store(swell.min(max_swell), Ordering::Relaxed);
         damaged
@@ -270,11 +277,7 @@ impl Mob for CreeperEntity {
                 1.0,
                 0.5,
             );
-            world.play_game_event(
-                crate::world::GameEvent::PrimeFuse,
-                pos.into(),
-                Some(entity),
-            );
+            world.emit_game_event(GameEvent::PrimeFuse.name(), pos);
         }
 
         let fuse_time = self.fuse_time.load(Ordering::Relaxed);
@@ -317,7 +320,7 @@ impl Mob for CreeperEntity {
                 &pos,
                 1.0,
                 rand::random::<f32>() * 0.4 + 0.8,
-            )
+            );
 
             self.ignited.store(true, Ordering::Relaxed);
             entity.set_synced_data(pumpkin_data::tracked_data::creeper::IS_IGNITED, true);
@@ -332,17 +335,14 @@ impl Mob for CreeperEntity {
             .mob_interact(player, item_stack, self.can_be_leashed())
     }
 
-    fn can_attack(&self, entity: &Entity) -> bool {
+    fn can_attack(&self, target: &dyn EntityBase) -> bool {
         // Creepers don't attack goats
-        if entity.get_type() == EntityType::GOAT {
-            return false;
-        }
-        true
+        target.get_entity().entity_type != &EntityType::GOAT
     }
 
     fn get_max_fall_distance(&self) -> f32 {
         // Creeper's max fall distance scales with health
-        let health = self.mob_entity.living_entity.get_health();
+        let health = self.mob_entity.living_entity.health.load();
         3.0 + (health * 0.5)
     }
 }
@@ -379,7 +379,7 @@ impl CreeperEntity {
     }
 
     pub fn set_fuse(&self, fuse: i32) {
-        self.fuse_time.store(fuse, Ordering::Relaxed)
+        self.fuse_time.store(fuse, Ordering::Relaxed);
     }
 
     pub fn get_explosion_radius(&self) -> i32 {
@@ -387,7 +387,7 @@ impl CreeperEntity {
     }
 
     pub fn set_explosion_radius(&self, radius: i32) {
-        self.explosion_radius.store(radius, Ordering::Relaxed)
+        self.explosion_radius.store(radius, Ordering::Relaxed);
     }
 
     pub fn get_swelling(&self, partial_tick: f32) -> f32 {
@@ -399,12 +399,7 @@ impl CreeperEntity {
             return 1.0;
         }
 
-        let mut swelling = (last + (current - last) * partial_tick) / fuse_time;
-        if swelling < 0.0 {
-            swelling = 0.0;
-        } else if swelling > 1.0 {
-            swelling = 1.0;
-        }
-        swelling
+        let swelling = (last + (current - last) * partial_tick) / fuse_time;
+        swelling.clamp(0.0, 1.0)
     }
 }
