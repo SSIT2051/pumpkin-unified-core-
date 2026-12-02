@@ -58,11 +58,19 @@ jobs:
           cd dist
           sha256sum pumpkin_unified_core.wasm pumpkin-unified-core-wasm.tar.gz > checksums.sha256
 
+      - name: Resolve release metadata
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#plugin-v}" >> "$GITHUB_OUTPUT"
+
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
-          name: "Pumpkin Unified Core ${{ inputs.tag_name || github.ref_name }}"
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: "Pumpkin Unified Core ${{ steps.release.outputs.version }}"
           prerelease: false
           generate_release_notes: true
           body: |

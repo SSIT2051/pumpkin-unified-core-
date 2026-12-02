@@ -2,7 +2,7 @@ name: Deploy documentation
 
 on:
   push:
-    branches: [main, fix/unified-core-hardening]
+    branches: [main]
     paths:
       - 'README.md'
       - 'docs/**'
@@ -36,7 +36,8 @@ jobs:
       - working-directory: docs
         run: npm run build
         env:
-          NEXT_PUBLIC_BASE_PATH: /pumpkin-unified-core-
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           NEXT_TELEMETRY_DISABLED: 1
       - id: pages
         env:
