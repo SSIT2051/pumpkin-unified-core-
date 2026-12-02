@@ -26,33 +26,25 @@ jobs:
           targets: wasm32-wasip2
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: pumpkin-unified-core
 
       - name: Check formatting
-        working-directory: pumpkin-unified-core
         run: cargo fmt --all --check
 
       - name: Lint
-        working-directory: pumpkin-unified-core
         run: cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
 
       - name: Run unit tests
-        working-directory: pumpkin-unified-core
         run: cargo test --workspace --target x86_64-unknown-linux-gnu
 
       - name: Build plugin (wasm32-wasip2, Pumpkin plugin ABI)
-        working-directory: pumpkin-unified-core
         run: cargo build --locked --release --target wasm32-wasip2
 
       - name: Package release files
-        working-directory: pumpkin-unified-core
         run: |
           set -eu
           mkdir -p dist
           cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm dist/
-          cp config.default.toml kits.default.toml README.md dist/
-          cp ../LICENSE dist/
+          cp config.default.toml kits.default.toml README.md LICENSE dist/
           tar -czf dist/pumpkin-unified-core-wasm.tar.gz \
             -C dist pumpkin_unified_core.wasm config.default.toml kits.default.toml README.md LICENSE
           cd dist
@@ -87,6 +79,6 @@ jobs:
 
             Read the [documentation](https://ssit2051.github.io/pumpkin-unified-core-/) and the [installation guide](https://github.com/SSIT2051/pumpkin-unified-core-/blob/main/docs/content/docs/getting-started/installation.mdx) before upgrading an existing server.
           files: |
-            pumpkin-unified-core/dist/pumpkin_unified_core.wasm
-            pumpkin-unified-core/dist/pumpkin-unified-core-wasm.tar.gz
-            pumpkin-unified-core/dist/checksums.sha256
+            dist/pumpkin_unified_core.wasm
+            dist/pumpkin-unified-core-wasm.tar.gz
+            dist/checksums.sha256

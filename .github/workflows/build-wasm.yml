@@ -4,12 +4,20 @@ on:
   push:
     branches: [master, main, wasm-official-rebuild]
     paths:
-      - "pumpkin-unified-core/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "config.default.toml"
+      - "kits.default.toml"
       - ".github/workflows/build-wasm.yml"
   pull_request:
     branches: [master, main]
     paths:
-      - "pumpkin-unified-core/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "config.default.toml"
+      - "kits.default.toml"
       - ".github/workflows/build-wasm.yml"
   workflow_dispatch:
 
@@ -24,19 +32,15 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check formatting
-        working-directory: pumpkin-unified-core
         run: cargo fmt --all --check
       - name: Lint
-        working-directory: pumpkin-unified-core
         run: cargo clippy --workspace --all-targets --target wasm32-wasip2 -- -D warnings
       - name: Run unit tests
-        working-directory: pumpkin-unified-core
         run: cargo test --workspace --target x86_64-unknown-linux-gnu
       - name: Build plugin (wasm32-wasip2, Pumpkin plugin ABI)
-        working-directory: pumpkin-unified-core
         run: cargo build --locked --release --target wasm32-wasip2
       - uses: actions/upload-artifact@v4
         with:
           name: pumpkin-unified-core-wasm
-          path: pumpkin-unified-core/target/wasm32-wasip2/release/pumpkin_unified_core.wasm
+          path: target/wasm32-wasip2/release/pumpkin_unified_core.wasm
           if-no-files-found: error
