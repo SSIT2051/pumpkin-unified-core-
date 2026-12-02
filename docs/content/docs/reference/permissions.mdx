@@ -78,7 +78,7 @@ The plugin registers these nodes with Pumpkin. `Allow` means the node is granted
 | `pumpkin.unified.elevator` | Allow | Use elevator blocks | — |
 | `pumpkin.unified.hologram.admin` | OP 2 | Create and edit holograms | — |
 | `pumpkin.unified.portal.admin` | OP 2 | Create and edit portals | — |
-| `pumpkin.unified.portal.use` | Allow | Use portals without an explicit node | — |
+| `pumpkin.unified.portal.use` | Allow | Use any portal; checked before a portal's explicit node | — |
 | `pumpkin.unified.sign.use` | Allow | Run command signs | — |
 | `pumpkin.unified.whois` | OP 2 | Inspect player details | `essentials.whois`, `cmi.command.whois` |
 | `pumpkin.unified.whois.ip` | OP 2 | See IP addresses in /whois | — |
@@ -93,8 +93,7 @@ These nodes are created from your data rather than the fixed catalog:
 | `pumpkin.unified.warp.<name>` | Deny | Implicit per-warp check, used when `warps.per_warp_permissions = true` and the warp has no explicit `permission`. |
 | custom warps `permission` | Deny | Explicit node stored on a warp; always enforced when present. |
 | custom kit `permission` | Deny | Explicit node stored on a kit; enforced when present. |
-| `pumpkin.unified.portal.<name>` | Deny | Optional per-portal node; use `/portal permission` to set it. |
-| custom portal `permission` | Deny | Explicit node stored on a portal; replaces the default `portal.use` check. |
+| custom portal `permission` | Deny | Extra node stored on a portal; both this and `pumpkin.unified.portal.use` must pass. |
 | custom `protection.build_permission` | Deny | Build permission when `protection.enabled` is true. |
 
 ## Wildcards and aliases

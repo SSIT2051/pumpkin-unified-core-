@@ -113,7 +113,6 @@ fn create(
         portals.insert(name.clone(), portal);
     }
     state.save_portals();
-    state.register_content_permission(&format!("pumpkin.unified.portal.{name}"), "Use this portal");
     audit::record(
         state,
         "portal",
