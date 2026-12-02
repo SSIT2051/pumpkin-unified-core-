@@ -9,7 +9,7 @@ description: Build, install and verify Pumpkin Unified Core on a Pumpkin server.
 
 | Requirement | Details |
 | --- | --- |
-| Pumpkin server | `0.2.2+26.3-26.60` tested; use a release that supports WIT `plugin@0.1.0` |
+| Pumpkin server | `0.2.2+26.3-26.63` tested; use a release that supports WIT `plugin@0.1.0` |
 | Plugin artifact | `pumpkin_unified_core.wasm`, built for `wasm32-wasip2` |
 | Rust build toolchain | Rust `1.88` or newer; `rustup target add wasm32-wasip2` |
 | Server folder | A normal Pumpkin install with a writable `plugins/` directory |
@@ -60,26 +60,32 @@ the expected place.
 
 ## Host configuration
 
-Pumpkin's plugin settings live in the server's `pumpkin.toml`. A minimal working setup looks like
-this:
+Pumpkin's plugin settings live in the server's `pumpkin.toml`. Pre-approve the two data
+capabilities for this plugin only. A minimal working setup looks like this:
 
 ```toml
 [plugins]
 enabled = true
 hot_reload = false
-ask_permission_confirmation = false
+ask_permission_confirmation = true
 allow_unsigned = true
+
+[plugins.overrides."Pumpkin Unified Core"]
+enabled = true
 allowed_permissions = ["fs.read.data", "fs.write.data"]
-blocked_permissions = []
-inherit_env = false
 ```
+
+The override key must be the plugin's metadata name, `Pumpkin Unified Core`, including the
+spaces. Without it, a headless server cannot answer the permission prompt and skips the plugin
+with `Permission denied for plugin "Pumpkin Unified Core", skipping loading.` in the log.
 
 `allow_unsigned = true` is only appropriate while developing or when you trust the Wasm file. If
 you sign your own plugin, remove it and configure your verification key instead. Keep
 `hot_reload = false` in production; use `/puc reload` for plugin data and configuration changes.
 
-If your host asks permission questions on first load, answer **yes** for the two `fs.*.data`
-capabilities. They are the only capabilities the plugin requests.
+If your host does show the permission prompt, answer **yes** for the two `fs.*.data`
+capabilities. They are the only capabilities the plugin requests. Do not disable
+`ask_permission_confirmation` globally just to get past the prompt.
 
 ## First start
 
@@ -131,7 +137,9 @@ for the exact shapes.
 
 - Check that the file is named `.wasm` and is in the configured plugin directory.
 - Check that the server release supports the `plugin@0.1.0` WIT.
-- Check that `fs.read.data` and `fs.write.data` are allowed.
+- Check that `fs.read.data` and `fs.write.data` are allowed. On a headless server, add the
+  `[plugins.overrides."Pumpkin Unified Core"]` block shown above; the console cannot answer
+  the permission prompt.
 - Do not build for `wasm32-wasip3` with this API line; the released host rejects it.
 
 ### The plugin loads but commands do nothing

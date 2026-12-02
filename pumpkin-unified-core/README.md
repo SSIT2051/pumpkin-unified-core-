@@ -16,6 +16,7 @@ blocks are deliberately out of scope for this first module; see [Roadmap](#roadm
 | :--- | :--- |
 | Pumpkin plugin API | `0.2.1+26.3-26.51` (published crate line, WIT `0.1`) |
 | Build target | `wasm32-wasip2`, required by the released WIT `0.1` host runtime |
+| Pumpkin server tested | `0.2.2+26.3-26.63`, with the released `0.2.1` plugin crate |
 | Pumpkin Minecraft version | 26.3 (`CURRENT_MC_VERSION`); the crate is built for the 26.3 protocol line |
 | Plugin artifact | `pumpkin_unified_core.wasm` (`wasm32-wasip2`) |
 | Host feature flag | none required; uses the stable `plugin` WIT ABI |
@@ -74,18 +75,32 @@ Official sources:
    cp target/wasm32-wasip2/release/pumpkin_unified_core.wasm /path/to/server/plugins/
    ```
 
-3. Start Pumpkin. The log should contain a line like:
+3. Pre-approve the plugin's two data permissions in `pumpkin.toml`. A headless server
+   cannot answer the console prompt and skips the plugin otherwise:
+
+   ```toml
+   [plugins]
+   enabled = true
+   allow_unsigned = true
+
+   [plugins.overrides."Pumpkin Unified Core"]
+   enabled = true
+   allowed_permissions = ["fs.read.data", "fs.write.data"]
+   ```
+
+4. Start Pumpkin. The log should contain a line like:
 
    ```text
    Pumpkin Unified Core 0.1.0 loaded from ...
    ```
 
-4. Edit the generated `config.toml`, `kits.toml` and `permissions.json`, then run
+5. Edit the generated `config.toml`, `kits.toml` and `permissions.json`, then run
    `/puc reload`. `/puc info` shows the active data path and storage settings.
 
 The plugin needs Pumpkin's file-system data permissions (`fs.read.data`,
 `fs.write.data`) so it can keep its own JSON/TOML files. It does not request network,
-environment or process permissions.
+environment or process permissions. The override key is the plugin metadata name,
+`Pumpkin Unified Core`, including the space.
 
 ## What it does
 

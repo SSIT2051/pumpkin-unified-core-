@@ -64,7 +64,7 @@ export default function HomePage() {
         <div className="rounded-xl border bg-fd-muted/40 p-5 text-sm text-fd-muted-foreground">
           <strong className="text-fd-foreground">Compatibility note:</strong> the published API is
           still moving. This plugin pins <code>pumpkin-plugin-api 0.2.1</code> and is tested against
-          Pumpkin <code>0.2.2+26.3-26.60</code>. There is no plugin API 2.0 yet.
+          Pumpkin <code>0.2.2+26.3-26.63</code>. There is no plugin API 2.0 yet.
         </div>
       </section>
     </main>

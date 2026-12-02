@@ -21,7 +21,7 @@ supported by the released WIT `0.1.0` host.
 | WIT package | `plugin@0.1.0` (v0.1 path) |
 | Newer WIT line | `v0.2` on `master`, not enabled here |
 | Build target | `wasm32-wasip2` |
-| Tested server release | Pumpkin `0.2.2+26.3-26.60` |
+| Tested server release | Pumpkin `0.2.2+26.3-26.63` |
 | Minecraft line | 26.3 / Java protocol 777 |
 | Host feature flag | none |
 | Capabilities | `fs.read.data`, `fs.write.data` |
@@ -29,7 +29,7 @@ supported by the released WIT `0.1.0` host.
 ## The `wasip2` / `wasip3` confusion
 
 The official Rust guide currently shows `wasm32-wasip3` because it follows the newer `v0.2` WIT
-line. The released `0.2.2+26.3-26.60` host loads the `v0.1` path through WASI 0.2. A `wasm32-wasip3`
+line. The released `0.2.2+26.3-26.63` host loads the `v0.1` path through WASI 0.2. A `wasm32-wasip3`
 build against the `v0.1` API is rejected with:
 
 ```text
