@@ -7,13 +7,16 @@ use pumpkin_plugin_api::{
     Context, Server,
     events::{
         BlockBreakEvent, BlockPlaceEvent, EventData, EventHandler, EventPriority, FromIntoEvent,
-        PlayerChatEvent, PlayerCommandPreprocessEvent, PlayerJoinEvent, PlayerLeaveEvent,
+        InteractAction, PlayerChatEvent, PlayerCommandPreprocessEvent, PlayerInteractEvent,
+        PlayerJoinEvent, PlayerLeaveEvent,
     },
     events_wit::{Event, EventType, PlayerDeathEventData},
 };
 
 use crate::{
+    audit, interactive,
     permissions::PermissionHandler,
+    portals,
     state::{State, read, write},
     tab,
     text::{self, escape_codes, parse, replace},
@@ -88,6 +91,15 @@ pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
     context
         .register_event_handler(
             PlaceProtection {
+                state: Arc::clone(state),
+            },
+            EventPriority::Normal,
+            true,
+        )
+        .map_err(|error| error.to_string())?;
+    context
+        .register_event_handler(
+            InteractHandler {
                 state: Arc::clone(state),
             },
             EventPriority::Normal,
@@ -194,6 +206,16 @@ impl EventHandler<PlayerJoinEvent> for JoinHandler {
                 }
             }
         }
+        if config.audit.log_joins {
+            audit::record(
+                &self.state,
+                "join",
+                &name,
+                &uuid,
+                &format!("joined from {}", player.get_ip()),
+                Some(&location_of(player)),
+            );
+        }
         tracing::info!("{name} joined ({})", player.get_ip());
         event
     }
@@ -223,6 +245,16 @@ impl EventHandler<PlayerCommandPreprocessEvent> for MuteCommandGuard {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
+        if config.audit.log_commands {
+            audit::record(
+                &self.state,
+                "command",
+                &event.player.get_name(),
+                &uuid,
+                event.command.trim(),
+                Some(&location_of(&event.player)),
+            );
+        }
         if command != "afk" && self.state.is_afk(&uuid) {
             self.state.set_afk(&uuid, false, now);
             if config.afk.broadcast {
@@ -328,6 +360,16 @@ impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
         }
 
         let config = self.state.config();
+        if config.audit.log_joins {
+            audit::record(
+                &self.state,
+                "leave",
+                &name,
+                &uuid,
+                "left the server",
+                Some(&location_of(player)),
+            );
+        }
         if was_vanished {
             event.leave_message = parse("");
         } else if !config.general.leave_message.is_empty() {
@@ -531,6 +573,21 @@ impl EventHandler<BlockBreakEvent> for BuildProtection {
             mark_activity(&self.state, &server, player);
         }
         let config = self.state.config();
+        if config.audit.log_blocks
+            && let Some(player) = &event.player
+        {
+            audit::record(
+                &self.state,
+                "block_break",
+                &player.get_name(),
+                &player_uuid(player),
+                &format!(
+                    "broke {} at {}, {}, {}",
+                    event.block, event.block_pos.x, event.block_pos.y, event.block_pos.z
+                ),
+                Some(&location_of(player)),
+            );
+        }
         if !config.protection.enabled {
             return event;
         }
@@ -555,11 +612,61 @@ impl EventHandler<BlockPlaceEvent> for PlaceProtection {
     ) -> EventData<BlockPlaceEvent> {
         mark_activity(&self.state, &server, &event.player);
         let config = self.state.config();
+        if config.audit.log_blocks {
+            audit::record(
+                &self.state,
+                "block_place",
+                &event.player.get_name(),
+                &player_uuid(&event.player),
+                &format!(
+                    "placed {} at {}, {}, {}",
+                    event.block_placed, event.block_pos.x, event.block_pos.y, event.block_pos.z
+                ),
+                Some(&location_of(&event.player)),
+            );
+        }
         if config.protection.enabled
             && !event
                 .player
                 .has_permission(&config.protection.build_permission)
         {
+            event.cancelled = true;
+        }
+        event
+    }
+}
+
+struct InteractHandler {
+    state: Arc<State>,
+}
+
+impl EventHandler<PlayerInteractEvent> for InteractHandler {
+    fn handle(
+        &self,
+        server: Server,
+        mut event: EventData<PlayerInteractEvent>,
+    ) -> EventData<PlayerInteractEvent> {
+        if !matches!(event.action, InteractAction::RightClickBlock) {
+            return event;
+        }
+        mark_activity(&self.state, &server, &event.player);
+        let Some(pos) = event.clicked_pos else {
+            return event;
+        };
+        let world = event.player.get_world().get_id();
+        if let Some(portal) = portals::at(&self.state, &world, pos.x, pos.y, pos.z) {
+            event.cancelled = true;
+            portals::use_portal(&self.state, &server, &event.player, &portal);
+            return event;
+        }
+        if interactive::handle(
+            &self.state,
+            &server,
+            &event.player,
+            event.action,
+            Some(pos),
+            &event.block,
+        ) {
             event.cancelled = true;
         }
         event

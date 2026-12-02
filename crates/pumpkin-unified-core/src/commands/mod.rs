@@ -11,12 +11,15 @@ use pumpkin_plugin_api::{
 use crate::state::State;
 
 pub mod admin;
+pub mod audit;
 pub mod chat;
 pub mod economy;
+pub mod holograms;
 pub mod kits;
 pub mod moderation;
 pub mod perms;
 pub mod player;
+pub mod portals;
 pub mod teleport;
 
 /// A command handler backed by a closure.
@@ -69,5 +72,8 @@ pub fn register_all(context: &Context, state: &Arc<State>) -> Result<(), String>
     moderation::register(context, state)?;
     chat::register(context, state)?;
     perms::register(context, state)?;
+    holograms::register(context, state)?;
+    portals::register(context, state)?;
+    audit::register(context, state)?;
     Ok(())
 }

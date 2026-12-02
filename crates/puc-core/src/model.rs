@@ -172,6 +172,102 @@ pub struct KitsFile {
     pub kits: BTreeMap<String, Kit>,
 }
 
+/// A persistent floating text display.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Hologram {
+    /// Display name, also the key.
+    pub name: String,
+    /// Where the text display is anchored.
+    pub location: Location,
+    /// Lines rendered top to bottom.
+    pub lines: Vec<String>,
+    /// Who created it.
+    pub created_by: String,
+    /// Unix time when it was created.
+    pub created_at: i64,
+    /// UUID of the host text-display entity, when one has been spawned.
+    pub entity_uuid: Option<String>,
+}
+
+/// The on-disk hologram table.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HologramsFile {
+    /// Holograms keyed by lower-case name.
+    pub holograms: BTreeMap<String, Hologram>,
+}
+
+/// A block that teleports players who right-click it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Portal {
+    /// Display name, also the key.
+    pub name: String,
+    /// The trigger block.
+    pub location: Location,
+    /// Where the player is sent.
+    pub destination: Location,
+    /// Optional permission required to use this portal.
+    pub permission: Option<String>,
+    /// Who created it.
+    pub created_by: String,
+    /// Unix time when it was created.
+    pub created_at: i64,
+}
+
+/// The on-disk portal table.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PortalsFile {
+    /// Portals keyed by lower-case name.
+    pub portals: BTreeMap<String, Portal>,
+}
+
+/// One audit-log record.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct AuditEntry {
+    /// Unix time of the action.
+    pub at: i64,
+    /// Short action category, for example `block_break`.
+    pub kind: String,
+    /// Display name of the actor, or `console`.
+    pub actor: String,
+    /// UUID of the actor, or an empty string for console.
+    pub actor_uuid: String,
+    /// Human-readable detail.
+    pub detail: String,
+    /// World name.
+    pub world: String,
+    /// X coordinate.
+    pub x: f64,
+    /// Y coordinate.
+    pub y: f64,
+    /// Z coordinate.
+    pub z: f64,
+}
+
+/// The bounded on-disk audit log.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AuditLog {
+    /// Entries, oldest first.
+    pub entries: Vec<AuditEntry>,
+}
+
+impl AuditLog {
+    /// Appends an entry and drops the oldest records above `max_entries`.
+    pub fn push(&mut self, entry: AuditEntry, max_entries: usize) {
+        self.entries.push(entry);
+        let max_entries = max_entries.max(1);
+        if self.entries.len() > max_entries {
+            let excess = self.entries.len() - max_entries;
+            self.entries.drain(..excess);
+        }
+    }
+}
+
 /// A warning issued to a player.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(default)]
@@ -489,6 +585,23 @@ mod tests {
         assert_eq!((number, total), (2, 3));
         let (_, number, total) = paginate(&items, 99, 10);
         assert_eq!((number, total), (3, 3));
+    }
+
+    #[test]
+    fn audit_log_keeps_only_the_newest_entries() {
+        let mut log = AuditLog::default();
+        for at in 0..5 {
+            log.push(
+                AuditEntry {
+                    at,
+                    ..AuditEntry::default()
+                },
+                3,
+            );
+        }
+        assert_eq!(log.entries.len(), 3);
+        assert_eq!(log.entries[0].at, 2);
+        assert_eq!(log.entries[2].at, 4);
     }
 
     #[test]

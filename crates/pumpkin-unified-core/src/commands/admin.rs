@@ -77,6 +77,9 @@ fn info(
     };
     let warps = crate::state::read(&state.warps).len();
     let kits = state.kits_snapshot().len();
+    let holograms = state.holograms_snapshot().len();
+    let portals = state.portals_snapshot().len();
+    let audit = state.audit_snapshot().entries.len();
     let profiles = crate::state::read(&state.profiles).len();
     let uptime = now_unix().saturating_sub(state.started_at).max(0);
     let mut lines = vec![
@@ -88,6 +91,7 @@ fn info(
             warps,
             kits
         ),
+        format!("&7Holograms: &f{holograms} &7| Portals: &f{portals} &7| Audit: &f{audit}"),
         format!(
             "&7TPS: &f{:.2} &7| MSPT: &f{:.2} &7| Uptime: &f{}",
             server.get_tps(),
@@ -134,7 +138,18 @@ fn reload(
     if let Err(error) = state.reload_spawn() {
         problems.push(format!("spawn: {error}"));
     }
+    if let Err(error) = state.reload_holograms() {
+        problems.push(format!("holograms: {error}"));
+    }
+    if let Err(error) = state.reload_portals() {
+        problems.push(format!("portals: {error}"));
+    }
+    if let Err(error) = state.reload_audit() {
+        problems.push(format!("audit: {error}"));
+    }
     state.register_content_permissions();
+    crate::holograms::remove_all(state, server);
+    crate::holograms::restore_all(state, server);
     crate::tab::update_all(state, server);
     crate::tasks::reload(state);
     if problems.is_empty() {
@@ -160,6 +175,9 @@ fn help(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
         "&eModeration &7/kick /ban /tempban /unban /mute /unmute /warn /warnings",
         "&eChat &7/msg /reply /broadcast /list /whois /ping /seen /playtime /afk /motd /rules",
         "&ePermissions &7/perm group|user ...",
+        "&eWorld tools &7/hologram create|addline|setline|removeline|delete|list|movehere",
+        "&eWorld tools &7/portal create|link|permission|delete|list",
+        "&eStaff &7/audit [page]",
         "&7Aliases include EssentialsX and CMI names where they do not clash.",
     ];
     for line in lines {

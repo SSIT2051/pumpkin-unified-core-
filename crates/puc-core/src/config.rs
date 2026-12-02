@@ -37,6 +37,14 @@ pub struct Config {
     pub permissions: PermissionsConfig,
     /// Optional build protection.
     pub protection: ProtectionConfig,
+    /// Floating text displays.
+    pub holograms: HologramsConfig,
+    /// Right-click block portals.
+    pub portals: PortalsConfig,
+    /// Player and staff audit log.
+    pub audit: AuditConfig,
+    /// Elevators and command signs.
+    pub interactive: InteractiveConfig,
 }
 
 /// General messages and teleport history.
@@ -432,6 +440,121 @@ impl Default for ProtectionConfig {
     }
 }
 
+/// Floating text display settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HologramsConfig {
+    /// Enables `/hologram` and display restoration.
+    pub enabled: bool,
+    /// Maximum lines per hologram.
+    pub max_lines: usize,
+    /// Maximum number of holograms.
+    pub max_holograms: usize,
+    /// Text line width passed to the client.
+    pub line_width: u16,
+    /// Whether the text is visible through blocks.
+    pub see_through: bool,
+    /// Whether the text has a drop shadow.
+    pub shadow: bool,
+}
+
+impl Default for HologramsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_lines: 16,
+            max_holograms: 100,
+            line_width: 200,
+            see_through: false,
+            shadow: true,
+        }
+    }
+}
+
+/// Right-click block portal settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PortalsConfig {
+    /// Enables portal creation and use.
+    pub enabled: bool,
+    /// Maximum number of portals.
+    pub max_portals: usize,
+    /// Cooldown between portal uses per player.
+    pub cooldown_seconds: u64,
+}
+
+impl Default for PortalsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_portals: 200,
+            cooldown_seconds: 3,
+        }
+    }
+}
+
+/// Audit log settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AuditConfig {
+    /// Enables the audit log.
+    pub enabled: bool,
+    /// Maximum retained records.
+    pub max_entries: usize,
+    /// Record block break and place events.
+    pub log_blocks: bool,
+    /// Record command use.
+    pub log_commands: bool,
+    /// Record joins and leaves.
+    pub log_joins: bool,
+    /// Record economy changes.
+    pub log_economy: bool,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_entries: 5_000,
+            log_blocks: true,
+            log_commands: false,
+            log_joins: true,
+            log_economy: true,
+        }
+    }
+}
+
+/// Interactive block settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct InteractiveConfig {
+    /// Enables elevators and command signs.
+    pub enabled: bool,
+    /// Block that acts as an elevator when right-clicked.
+    pub elevator_block: String,
+    /// Maximum vertical search distance.
+    pub elevator_max_distance: u32,
+    /// Enables command signs.
+    pub command_signs: bool,
+    /// First-line marker that turns a sign into a command sign.
+    pub command_sign_prefix: String,
+    /// Per-player command-sign cooldown.
+    pub command_sign_cooldown_seconds: u64,
+}
+
+impl Default for InteractiveConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            elevator_block: "minecraft:emerald_block".to_string(),
+            elevator_max_distance: 64,
+            command_signs: true,
+            command_sign_prefix: "[puc]".to_string(),
+            command_sign_cooldown_seconds: 1,
+        }
+    }
+}
+
 /// How serious a configuration problem is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -540,6 +663,27 @@ impl Config {
         truncate(&mut self.protection.build_permission, 128);
         self.storage.autosave_seconds = self.storage.autosave_seconds.clamp(30, 3600);
         self.storage.max_ip_history = self.storage.max_ip_history.clamp(1, 50);
+
+        self.holograms.max_lines = self.holograms.max_lines.clamp(1, 64);
+        self.holograms.max_holograms = self.holograms.max_holograms.clamp(1, 1000);
+        self.holograms.line_width = self.holograms.line_width.clamp(1, 1000);
+        self.portals.max_portals = self.portals.max_portals.clamp(1, 1000);
+        self.portals.cooldown_seconds = self.portals.cooldown_seconds.min(3600);
+        self.audit.max_entries = self.audit.max_entries.clamp(100, 100_000);
+        self.interactive.elevator_block = self.interactive.elevator_block.trim().to_string();
+        if !crate::model::valid_resource_id(&self.interactive.elevator_block) {
+            self.interactive.elevator_block = "minecraft:emerald_block".to_string();
+        }
+        self.interactive.elevator_max_distance =
+            self.interactive.elevator_max_distance.clamp(1, 256);
+        self.interactive.command_sign_prefix =
+            self.interactive.command_sign_prefix.trim().to_string();
+        if self.interactive.command_sign_prefix.is_empty() {
+            self.interactive.command_sign_prefix = "[puc]".to_string();
+        }
+        truncate(&mut self.interactive.command_sign_prefix, 32);
+        self.interactive.command_sign_cooldown_seconds =
+            self.interactive.command_sign_cooldown_seconds.min(60);
 
         self.chat.max_length = self.chat.max_length.clamp(16, 4096);
         truncate(&mut self.chat.format, 512);
@@ -797,6 +941,10 @@ mod tests {
         config.homes.default_limit = 0;
         config.tpa.timeout_seconds = 0;
         config.protection.build_permission = "  ".to_string();
+        config.interactive.elevator_block = "not a block".to_string();
+        config.interactive.command_sign_prefix = "  ".to_string();
+        config.holograms.max_lines = 0;
+        config.audit.max_entries = 0;
         config.scheduler.tasks = vec![ScheduledTask {
             name: "empty".to_string(),
             interval_seconds: 30,
@@ -807,6 +955,10 @@ mod tests {
         assert_eq!(config.homes.default_limit, 1);
         assert_eq!(config.tpa.timeout_seconds, 5);
         assert_eq!(config.protection.build_permission, "pumpkin.unified.build");
+        assert_eq!(config.interactive.elevator_block, "minecraft:emerald_block");
+        assert_eq!(config.interactive.command_sign_prefix, "[puc]");
+        assert_eq!(config.holograms.max_lines, 1);
+        assert_eq!(config.audit.max_entries, 100);
         assert!(config.scheduler.tasks.is_empty());
     }
 

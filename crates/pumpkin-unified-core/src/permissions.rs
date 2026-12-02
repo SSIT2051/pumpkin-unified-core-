@@ -425,6 +425,42 @@ pub const SPECS: &[PermissionSpec] = &[
         aliases: &["essentials.reload", "cmi.command.reload"],
     },
     PermissionSpec {
+        node: "pumpkin.unified.hologram.admin",
+        description: "Create and edit holograms",
+        default: OP2,
+        aliases: &["cmi.command.hologram"],
+    },
+    PermissionSpec {
+        node: "pumpkin.unified.portal.admin",
+        description: "Create and edit portals",
+        default: OP2,
+        aliases: &["cmi.command.portal"],
+    },
+    PermissionSpec {
+        node: "pumpkin.unified.portal.use",
+        description: "Use block portals",
+        default: ALLOW,
+        aliases: &[],
+    },
+    PermissionSpec {
+        node: "pumpkin.unified.audit",
+        description: "Read the audit log",
+        default: OP3,
+        aliases: &["cmi.command.audit"],
+    },
+    PermissionSpec {
+        node: "pumpkin.unified.elevator",
+        description: "Use elevator blocks",
+        default: ALLOW,
+        aliases: &[],
+    },
+    PermissionSpec {
+        node: "pumpkin.unified.sign.use",
+        description: "Use command signs",
+        default: ALLOW,
+        aliases: &[],
+    },
+    PermissionSpec {
         node: "pumpkin.unified.build",
         description: "Build when protection is enabled",
         default: ALLOW,

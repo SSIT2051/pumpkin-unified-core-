@@ -6,9 +6,10 @@ One Wasm plugin for [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) that replac
 EssentialsX/LuckPerms stack most Java servers install separately. It targets Pumpkin's
 stable Wasm plugin ABI and is built as a `wasm32-wasip2` component, not a native `.so`.
 
-The plugin currently covers the server-basics, chat/tab, staff-tools and light
-player-tracking parts of the CMI feature set. Holograms, custom portals and interactive
-blocks are deliberately out of scope for this first module; see [Roadmap](#roadmap).
+The plugin covers server basics, chat/tab, staff tools, light player tracking, text
+holograms, right-click block portals, elevators and command signs. Item/image holograms,
+particle portals, armour-stand poses and offline inventory editing are tracked in the
+[Roadmap](#roadmap).
 
 ## Compatibility
 
@@ -16,7 +17,7 @@ blocks are deliberately out of scope for this first module; see [Roadmap](#roadm
 | :--- | :--- |
 | Pumpkin plugin API | `0.2.1+26.3-26.51` (published crate line, WIT `0.1`) |
 | Build target | `wasm32-wasip2`, required by the released WIT `0.1` host runtime |
-| Pumpkin server tested | `0.2.2+26.3-26.63`, with the released `0.2.1` plugin crate |
+| Pumpkin server tested | `0.2.2+26.3-26.60`, with the released `0.2.1` plugin crate |
 | Pumpkin Minecraft version | 26.3 (`CURRENT_MC_VERSION`); the crate is built for the 26.3 protocol line |
 | Plugin artifact | `pumpkin_unified_core.wasm` (`wasm32-wasip2`) |
 | Host feature flag | none required; uses the stable `plugin` WIT ABI |
@@ -26,7 +27,7 @@ blocks are deliberately out of scope for this first module; see [Roadmap](#roadm
 Checked against the official documentation and repositories on 2026-11-30:
 
 - The published API line is `pumpkin-plugin-api 0.2.1+26.3-26.51`. The current Pumpkin
-  `master` workspace is `0.2.2+26.3-26.63`. There is no `2.0` plugin API yet, and the
+  `master` workspace is `0.2.2+26.3-26.60`. There is no `2.0` plugin API yet, and the
   official docs still describe the API as early and subject to change.
 - The official Rust guide is
   [Creating a new project](https://docs.pumpkinmc.org/plugin-dev/rust/creating-project):
@@ -155,6 +156,24 @@ Chat supports legacy colour codes, hex colours, blocked-word filtering, local ch
 range and a configurable format with group prefixes and suffixes.
 The tab list can show online counts, TPS, ping, playtime and the player's primary group.
 
+### Holograms and portals
+
+`/hologram create|addline|setline|removeline|movehere|delete|list` keeps text displays
+in `holograms.json` and respawns them after a restart or `/puc reload`. New holograms are
+anchored above the player. Text uses the same legacy colour codes as chat.
+
+`/portal create <name> <warp>`, `/portal link`, `/portal permission`, `/portal delete`
+and `/portal list` turn the block you are looking at into a right-click portal. Portals
+store the destination location, so they keep working if the warp is later removed. Set
+`permission` to a node to gate a portal; otherwise `pumpkin.unified.portal.use` applies.
+Portal use is rate-limited by `[portals] cooldown_seconds`.
+
+### Interactive blocks and audit
+
+Right-clicking the configured elevator block moves a player up; sneaking moves them down.
+`/audit [page]` shows recent joins, leaves, block changes, economy changes, portal and
+command-sign use. Block logging is configurable and bounded by `[audit] max_entries`.
+
 ### Permissions
 
 `/perm group ...` and `/perm user ...` manage groups, inheritance, prefixes, suffixes and
@@ -201,6 +220,10 @@ parentheses. Full aliases are listed in `permissions.rs`; the common ones are:
 | Admin | `/puc info`, `/puc reload`, `/puc help`, `/perm ...` | `info` (ALLOW), `admin` (OP4) |
 | Protection | build events | `build` (ALLOW) |
 | Chat extras | colour and filtering | `chat.color`, `chat.bypass` (OP2) |
+| Holograms | `/hologram ...` | `hologram.admin` (OP2) |
+| Portals | `/portal ...` | `portal.admin` (OP2), `portal.use` (ALLOW) |
+| Interactive | right-click elevator/sign | `elevator`, `sign.use` (ALLOW) |
+| Audit | `/audit [page]` | `audit` (OP3) |
 
 `/puc` also answers to `/pumpkinunified`, `/unified` and `/cmi` for muscle memory.
 
@@ -225,15 +248,19 @@ The first run writes a commented `config.toml`. The important sections are:
 - `[tab]`: enable the tab list and choose which placeholders to show.
 - `[scheduler]`: announcements and timed commands.
 - `[afk]`: timeout, kick-after and broadcast behaviour.
+- `[holograms]`: enable displays, line limits, width, see-through and shadow.
+- `[portals]`: enable portals, portal limit and use cooldown.
+- `[interactive]`: elevator block, range, command-sign prefix and cooldown.
+- `[audit]`: enable logging, retained records and which event groups are recorded.
 - `[permissions]`: group-data overrides and EssentialsX/CMI alias registration.
 
 On the host side, set `[plugins] max_memory_mb` and `hot_reload = false` for production
 servers. Hot reload is supported by the plugin's join/leave and unload cleanup. Use
 `/puc reload` after editing plugin data; it also re-registers scheduled tasks.
 
-`/puc reload` reloads config, permissions, warps, kits and spawn, then cancels and
-re-registers the tab, AFK, announcement, timed-command and autosave tasks from the new
-configuration. New commands and changed intervals take effect without a restart.
+`/puc reload` reloads config, permissions, warps, kits, spawn, holograms, portals and the
+audit log, respawns holograms, then cancels and re-registers the tab, AFK, announcement,
+timed-command and autosave tasks from the new configuration. New commands and changed intervals take effect without a restart.
 Changing `permissions.essentials_aliases` still needs a restart because host
 registrations cannot be removed at runtime. Player profiles are saved atomically after
 every mutation and again on autosave/unload.
@@ -249,6 +276,9 @@ kits.toml
 permissions.json
 warps.json
 spawn.json
+holograms.json
+portals.json
+audit.json
 players/<uuid>.json
 ```
 
@@ -275,14 +305,14 @@ Pumpkin host builds expose it as the plugin's WASI `data` preopen.
 
 ## Roadmap
 
-The CMI feature split has eight parts. This module covers 1, 3, 5, 7 and a light version
-of 8. The remaining parts need host APIs that are still settling, so they are tracked
-separately instead of being half-implemented here:
+The CMI feature split has eight parts. This module covers 1, 3, 5, 7, most of 2, 4 and
+6, and a light version of 8. Remaining work needs host APIs that are still settling:
 
-- 2. Holograms (text/item/image displays and per-player visibility).
-- 4. Custom portals (block/particle portals that run commands or teleport).
-- 6. Interactive blocks (elevators, command signs, armour-stand poses).
-- Deeper player tracking (block/item audit log, IP history UI, exports).
+- Item and image holograms, per-player visibility and line spacing controls.
+- Particle portals and portals that run a command on entry.
+- Armour-stand pose editing and clickable command blocks beyond signs.
+- Offline inventory editing; the current host exposes online inventories only.
+- Deeper player tracking (item audit, IP-history UI, exports).
 - LuckPerms contexts, tracks and bulk import/export.
 
 ## Development
@@ -308,9 +338,12 @@ and use Pumpkin's scheduler rather than background threads.
 1. Start a scratch Pumpkin server with the component in `plugins/`.
 2. Run `/puc info`, `/kit starter`, `/sethome`, `/home`, `/pay`, `/perm group default
    permission set pumpkin.unified.home true`, then `/puc reload`.
-3. Join with a second client and check `/tpa`, `/msg`, `/vanish` and that a banned or
+3. Run `/hologram create test Hello`, look at a block and run `/portal create gate spawn`,
+   then right-click both. Check that `/audit` lists the join and portal use.
+4. Join with a second client and check `/tpa`, `/msg`, `/vanish` and that a banned or
    muted player is handled correctly.
-4. Stop the server and confirm the JSON/TOML files were written.
+5. Stop the server and confirm the JSON/TOML files were written, including
+   `holograms.json`, `portals.json` and `audit.json`.
 
 ## License
 

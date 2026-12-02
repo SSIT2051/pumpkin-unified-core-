@@ -363,10 +363,11 @@ fn whois(
     let online = find_player(server, &profile.name);
     let now = now_unix();
     let group = state.primary_group(&profile.uuid);
-    let ip = profile
-        .ip_history
-        .last()
-        .map_or_else(|| "unknown".to_string(), |record| record.ip.clone());
+    let ip = online
+        .as_ref()
+        .map(|player| player.get_ip())
+        .or_else(|| profile.ip_history.last().map(|record| record.ip.clone()))
+        .unwrap_or_else(|| "unknown".to_string());
     text::send(sender, state, &format!("&6Player &f{}", profile.name));
     text::send(sender, state, &format!("&7UUID: &f{}", profile.uuid));
     text::send(

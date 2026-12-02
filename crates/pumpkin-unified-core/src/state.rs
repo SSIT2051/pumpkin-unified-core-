@@ -12,7 +12,10 @@ use std::{
 
 use puc_core::{
     config::Config,
-    model::{Kit, KitsFile, Location, PlayerProfile, Warp, WarpsFile, normalize_key},
+    model::{
+        AuditEntry, AuditLog, Hologram, HologramsFile, Kit, KitsFile, Location, PlayerProfile,
+        Portal, PortalsFile, Warp, WarpsFile, normalize_key,
+    },
     permissions::PermissionData,
     store::JsonStore,
     time::now_unix,
@@ -107,6 +110,12 @@ pub struct State {
     pub warps: RwLock<BTreeMap<String, Warp>>,
     /// Kit table.
     pub kits: RwLock<KitsFile>,
+    /// Floating text displays.
+    pub holograms: RwLock<BTreeMap<String, Hologram>>,
+    /// Right-click block portals.
+    pub portals: RwLock<BTreeMap<String, Portal>>,
+    /// Bounded audit log.
+    pub audit: RwLock<AuditLog>,
     /// Group and user permissions.
     pub perms: RwLock<PermissionData>,
     /// Configured spawn.
@@ -151,6 +160,9 @@ impl State {
 
         let warps = load_warps(&store);
         let kits = load_kits(&store);
+        let holograms = load_holograms(&store);
+        let portals = load_portals(&store);
+        let audit = load_audit(&store);
         let perms = load_permissions(&store);
         let spawn = match store.read::<puc_core::model::SpawnData>("spawn.json") {
             Ok(data) => data
@@ -167,10 +179,12 @@ impl State {
             tracing::warn!("permissions: {issue}");
         }
         tracing::info!(
-            "loaded {} player profiles, {} warps, {} kits from {}",
+            "loaded {} player profiles, {} warps, {} kits, {} holograms, {} portals from {}",
             profiles.len(),
             warps.len(),
             kits.kits.len(),
+            holograms.len(),
+            portals.len(),
             data_dir.display()
         );
 
@@ -182,6 +196,9 @@ impl State {
             names: RwLock::new(names),
             warps: RwLock::new(warps),
             kits: RwLock::new(kits),
+            holograms: RwLock::new(holograms),
+            portals: RwLock::new(portals),
+            audit: RwLock::new(audit),
             perms: RwLock::new(perms),
             spawn: RwLock::new(spawn),
             runtime: RwLock::new(Runtime::default()),
@@ -237,6 +254,39 @@ impl State {
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "kits.toml is missing".to_string())?;
         *write(&self.kits) = normalize_kits(kits);
+        Ok(())
+    }
+
+    /// Reloads holograms from disk.
+    pub fn reload_holograms(&self) -> Result<(), String> {
+        let data = self
+            .store
+            .read::<HologramsFile>("holograms.json")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "holograms.json is missing".to_string())?;
+        *write(&self.holograms) = normalize_holograms(data.holograms);
+        Ok(())
+    }
+
+    /// Reloads portals from disk.
+    pub fn reload_portals(&self) -> Result<(), String> {
+        let data = self
+            .store
+            .read::<PortalsFile>("portals.json")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "portals.json is missing".to_string())?;
+        *write(&self.portals) = normalize_portals(data.portals);
+        Ok(())
+    }
+
+    /// Reloads the audit log from disk.
+    pub fn reload_audit(&self) -> Result<(), String> {
+        let data = self
+            .store
+            .read::<AuditLog>("audit.json")
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "audit.json is missing".to_string())?;
+        *write(&self.audit) = data;
         Ok(())
     }
 
@@ -540,6 +590,11 @@ impl State {
                 self.register_content_permission(node, "Use this kit");
             }
         }
+        for portal in self.portals_snapshot().values() {
+            if let Some(node) = &portal.permission {
+                self.register_content_permission(node, "Use this portal");
+            }
+        }
     }
 
     /// Writes every profile to disk.
@@ -569,6 +624,44 @@ impl State {
         }
     }
 
+    /// Writes the hologram table to disk.
+    pub fn save_holograms(&self) {
+        let file = HologramsFile {
+            holograms: read(&self.holograms).clone(),
+        };
+        if let Err(error) = self.store.write("holograms.json", &file) {
+            tracing::error!("could not save holograms.json: {error}");
+        }
+    }
+
+    /// Writes the portal table to disk.
+    pub fn save_portals(&self) {
+        let file = PortalsFile {
+            portals: read(&self.portals).clone(),
+        };
+        if let Err(error) = self.store.write("portals.json", &file) {
+            tracing::error!("could not save portals.json: {error}");
+        }
+    }
+
+    /// Writes the audit log to disk.
+    pub fn save_audit(&self) {
+        let audit = read(&self.audit).clone();
+        if let Err(error) = self.store.write("audit.json", &audit) {
+            tracing::error!("could not save audit.json: {error}");
+        }
+    }
+
+    /// Appends an audit record when auditing is enabled.
+    pub fn audit(&self, entry: AuditEntry) {
+        let config = self.config();
+        if !config.audit.enabled {
+            return;
+        }
+        let max_entries = config.audit.max_entries;
+        write(&self.audit).push(entry, max_entries);
+    }
+
     /// Writes the permission table to disk.
     pub fn save_permissions(&self) {
         let perms = read(&self.perms).clone();
@@ -592,6 +685,9 @@ impl State {
         self.save_all_profiles();
         self.save_warps();
         self.save_kits();
+        self.save_holograms();
+        self.save_portals();
+        self.save_audit();
         self.save_permissions();
         self.save_spawn();
     }
@@ -653,6 +749,24 @@ impl State {
     #[must_use]
     pub fn warps_snapshot(&self) -> BTreeMap<String, Warp> {
         read(&self.warps).clone()
+    }
+
+    /// Returns a copy of the hologram table.
+    #[must_use]
+    pub fn holograms_snapshot(&self) -> BTreeMap<String, Hologram> {
+        read(&self.holograms).clone()
+    }
+
+    /// Returns a copy of the portal table.
+    #[must_use]
+    pub fn portals_snapshot(&self) -> BTreeMap<String, Portal> {
+        read(&self.portals).clone()
+    }
+
+    /// Returns a copy of the audit log.
+    #[must_use]
+    pub fn audit_snapshot(&self) -> AuditLog {
+        read(&self.audit).clone()
     }
 }
 
@@ -818,6 +932,118 @@ fn load_kits(store: &JsonStore) -> KitsFile {
             KitsFile::default()
         }
     }
+}
+
+fn load_holograms(store: &JsonStore) -> BTreeMap<String, Hologram> {
+    match store.read::<HologramsFile>("holograms.json") {
+        Ok(Some(file)) => normalize_holograms(file.holograms),
+        Ok(None) => {
+            let file = HologramsFile::default();
+            if let Err(error) = store.write("holograms.json", &file) {
+                tracing::error!("could not write default holograms.json: {error}");
+            }
+            file.holograms
+        }
+        Err(error) => {
+            backup_corrupt(store, "holograms.json");
+            tracing::error!("could not read holograms.json: {error}");
+            BTreeMap::new()
+        }
+    }
+}
+
+fn load_portals(store: &JsonStore) -> BTreeMap<String, Portal> {
+    match store.read::<PortalsFile>("portals.json") {
+        Ok(Some(file)) => normalize_portals(file.portals),
+        Ok(None) => {
+            let file = PortalsFile::default();
+            if let Err(error) = store.write("portals.json", &file) {
+                tracing::error!("could not write default portals.json: {error}");
+            }
+            file.portals
+        }
+        Err(error) => {
+            backup_corrupt(store, "portals.json");
+            tracing::error!("could not read portals.json: {error}");
+            BTreeMap::new()
+        }
+    }
+}
+
+fn load_audit(store: &JsonStore) -> AuditLog {
+    match store.read::<AuditLog>("audit.json") {
+        Ok(Some(mut audit)) => {
+            const MAX_LOADED_ENTRIES: usize = 100_000;
+            if audit.entries.len() > MAX_LOADED_ENTRIES {
+                let excess = audit.entries.len() - MAX_LOADED_ENTRIES;
+                audit.entries.drain(..excess);
+            }
+            for entry in &mut audit.entries {
+                truncate_chars(&mut entry.kind, 32);
+                truncate_chars(&mut entry.actor, 64);
+                truncate_chars(&mut entry.actor_uuid, 64);
+                truncate_chars(&mut entry.detail, 256);
+                truncate_chars(&mut entry.world, 128);
+            }
+            audit
+        }
+        Ok(None) => {
+            let audit = AuditLog::default();
+            if let Err(error) = store.write("audit.json", &audit) {
+                tracing::error!("could not write default audit.json: {error}");
+            }
+            audit
+        }
+        Err(error) => {
+            backup_corrupt(store, "audit.json");
+            tracing::error!("could not read audit.json: {error}");
+            AuditLog::default()
+        }
+    }
+}
+
+fn normalize_holograms(holograms: BTreeMap<String, Hologram>) -> BTreeMap<String, Hologram> {
+    let mut normalized = BTreeMap::new();
+    for (key, mut hologram) in holograms.into_iter().take(1_000) {
+        let Some(name) = normalize_key(&key) else {
+            tracing::warn!("holograms.json: skipping hologram with invalid name '{key}'");
+            continue;
+        };
+        if !hologram.location.is_valid() {
+            tracing::warn!("holograms.json: skipping hologram '{name}' with an invalid location");
+            continue;
+        }
+        hologram.name.clone_from(&name);
+        hologram.lines.truncate(64);
+        for line in &mut hologram.lines {
+            truncate_chars(line, 256);
+        }
+        truncate_chars(&mut hologram.created_by, 64);
+        if let Some(uuid) = &mut hologram.entity_uuid {
+            truncate_chars(uuid, 64);
+        }
+        normalized.insert(name, hologram);
+    }
+    normalized
+}
+
+fn normalize_portals(portals: BTreeMap<String, Portal>) -> BTreeMap<String, Portal> {
+    let mut normalized = BTreeMap::new();
+    for (key, mut portal) in portals.into_iter().take(1_000) {
+        let Some(name) = normalize_key(&key) else {
+            tracing::warn!("portals.json: skipping portal with invalid name '{key}'");
+            continue;
+        };
+        if !portal.location.is_valid() || !portal.destination.is_valid() {
+            tracing::warn!("portals.json: skipping portal '{name}' with an invalid location");
+            continue;
+        }
+        portal.name.clone_from(&name);
+        portal.permission = normalize_permission_node(portal.permission);
+        truncate_chars(&mut portal.created_by, 64);
+        normalized.insert(name, portal);
+    }
+    normalized
 }
 
 fn normalize_warps(warps: BTreeMap<String, Warp>) -> BTreeMap<String, Warp> {

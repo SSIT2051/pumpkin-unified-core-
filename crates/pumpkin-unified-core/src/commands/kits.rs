@@ -47,8 +47,8 @@ pub fn register(context: &Context, state: &Arc<State>) -> Result<(), String> {
 
     register_command(
         context,
-        command(&["kits"], "List kits").execute(handler(move |sender, _server, _args| {
-            list(&list_state, &sender)
+        command(&["kits"], "List kits").execute(handler(move |sender, server, _args| {
+            list(&list_state, &sender, &server)
         })),
         "pumpkin.unified.kit",
     );
@@ -78,10 +78,10 @@ fn claim(
     args: &ConsumedArgs,
 ) -> Result<i32, CommandError> {
     let Some(raw) = arg_string(args, "name") else {
-        return list(state, sender);
+        return list(state, sender, server);
     };
     if raw.eq_ignore_ascii_case("list") {
-        return list(state, sender);
+        return list(state, sender, server);
     }
     let player = require_player(state, sender)?;
     let config = state.config();
@@ -279,7 +279,7 @@ fn enchantment_id(enchantment: Enchantment) -> &'static str {
     }
 }
 
-fn list(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
+fn list(state: &State, sender: &CommandSender, server: &Server) -> Result<i32, CommandError> {
     if !state.config().kits.enabled {
         return Err(fail(state, "Kits are disabled."));
     }
@@ -296,6 +296,11 @@ fn list(state: &State, sender: &CommandSender) -> Result<i32, CommandError> {
     let cooldowns = state.profile(&uuid).map(|profile| profile.kit_cooldowns);
     text::send(sender, state, &format!("&6Kits &7({})", kits.len()));
     for (name, kit) in kits {
+        if let Some(node) = &kit.permission
+            && !sender.has_permission(server, node)
+        {
+            continue;
+        }
         let remaining = cooldowns
             .as_ref()
             .and_then(|cooldowns| cooldowns.get(&name))

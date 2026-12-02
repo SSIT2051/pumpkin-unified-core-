@@ -12,12 +12,13 @@ use pumpkin_plugin_api::{
 };
 
 use crate::{
+    audit,
     commands::{command, handler, literal, register_command},
     state::State,
     text,
     util::{
-        arg_i64, arg_string, fail, find_player, format_money, player_uuid, require_permission,
-        require_player,
+        arg_i64, arg_string, fail, find_player, format_money, location_of, player_uuid,
+        require_permission, require_player,
     },
 };
 
@@ -202,6 +203,21 @@ fn pay(
             |profile| profile.balance_cents = new_to.cents(),
         )
         .ok_or_else(|| fail(state, "One of the player profiles is no longer available."))?;
+    if config.audit.log_economy {
+        audit::record(
+            state,
+            "economy",
+            &player.get_name(),
+            &uuid,
+            &format!(
+                "paid {} to {} (fee {})",
+                format_money(state, net.cents()),
+                target.get_name(),
+                format_money(state, tax.cents())
+            ),
+            Some(&location_of(&player)),
+        );
+    }
     text::send_player_msg(
         &player,
         state,
@@ -305,6 +321,25 @@ fn eco(
     state.mutate_profile(&profile.uuid, |profile| {
         profile.balance_cents = updated.cents();
     });
+    if config.audit.log_economy {
+        let actor_uuid = sender
+            .as_player()
+            .map(|player| player_uuid(&player))
+            .unwrap_or_default();
+        let location = sender.as_player().map(|player| location_of(&player));
+        audit::record(
+            state,
+            "economy",
+            &sender.get_name(),
+            &actor_uuid,
+            &format!(
+                "set {} balance to {}",
+                profile.name,
+                format_money(state, updated.cents())
+            ),
+            location.as_ref(),
+        );
+    }
     text::send(
         sender,
         state,

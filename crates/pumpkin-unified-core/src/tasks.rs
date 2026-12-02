@@ -76,6 +76,7 @@ pub fn register(context: &Context, state: &Arc<State>) {
         seconds * TICKS_PER_SECOND,
         move |_server| {
             state_for_save.save_all_profiles();
+            state_for_save.save_audit();
         },
     );
 

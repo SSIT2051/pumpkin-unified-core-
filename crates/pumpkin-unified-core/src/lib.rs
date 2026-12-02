@@ -8,9 +8,13 @@ use pumpkin_plugin_api::{
     register_plugin,
 };
 
+mod audit;
 mod commands;
 mod events;
+mod holograms;
+mod interactive;
 mod permissions;
+mod portals;
 mod state;
 mod tab;
 mod tasks;
@@ -61,6 +65,7 @@ impl Plugin for UnifiedCorePlugin {
         tasks::register(&context, &state);
         state.bind_context(context);
         state.register_content_permissions();
+        holograms::restore_all(&state, &server);
         for player in server.get_all_players() {
             tab::update_player(&state, &server, &player);
         }
@@ -114,6 +119,7 @@ impl Plugin for UnifiedCorePlugin {
                     }
                 }
             }
+            holograms::remove_all(state, &server);
             state.save_all();
             tracing::info!("Pumpkin Unified Core data saved");
         }

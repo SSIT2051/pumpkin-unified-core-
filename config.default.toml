@@ -117,3 +117,33 @@ essentials_aliases = true
 # Cancel block break and place for players without build_permission.
 enabled = false
 build_permission = "pumpkin.unified.build"
+
+[holograms]
+enabled = true
+max_lines = 16
+max_holograms = 100
+line_width = 200
+see_through = false
+shadow = true
+
+[portals]
+enabled = true
+max_portals = 200
+cooldown_seconds = 3
+
+[interactive]
+enabled = true
+# Right-click to go up, sneak-right-click to go down.
+elevator_block = "minecraft:emerald_block"
+elevator_max_distance = 64
+command_signs = true
+command_sign_prefix = "[puc]"
+command_sign_cooldown_seconds = 1
+
+[audit]
+enabled = true
+max_entries = 5000
+log_blocks = true
+log_commands = false
+log_joins = true
+log_economy = true
